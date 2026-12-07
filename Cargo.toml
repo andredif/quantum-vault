@@ -1,0 +1,26 @@
+[workspace]
+resolver = "2"
+members = ["crates/pq-crypto"]
+
+[workspace.package]
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/andredif/quantum-vault"
+authors = ["Andrea Di Franco <difranco.developer@gmail.com>"]
+rust-version = "1.85"
+
+[workspace.dependencies]
+ml-dsa = { version = "0.1.2", default-features = false, features = ["alloc", "zeroize"] }
+# default features = alloc + pkcs8/alloc (still no_std); the crate does not compile with alloc alone.
+slh-dsa = { version = "0.2.0", features = ["zeroize"] }
+shake = { version = "0.1.0", default-features = false }
+blake2 = { version = "0.11.0", default-features = false }
+zeroize = { version = "1.9", default-features = false, features = ["alloc"] }
+bip39 = { version = "3.0", default-features = false, features = ["alloc", "zeroize"] }
+
+# Post-quantum primitives are slow without optimisation, even in tests.
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.test]
+opt-level = 1

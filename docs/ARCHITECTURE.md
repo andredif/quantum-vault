@@ -1,0 +1,150 @@
+# Quantum Vault — Architecture
+
+## 1. Problem
+
+Bitcoin, Ethereum and Solana authorise spending with ECDSA/Schnorr (secp256k1)
+or Ed25519. A cryptographically relevant quantum computer (CRQC) running
+Shor's algorithm recovers the private key of any public key it can see. From
+that moment, a classical signature no longer tells the owner from the
+attacker.
+
+The chains' **data** is not at risk: it is replicated on thousands of archive
+nodes. What fails is the **authority of signatures**. So copying chain state
+somewhere else protects nothing. What protects owners is **evidence**, created
+and timestamped *before* Q-day, that links each classical address to its
+legitimate owner with signatures that a CRQC cannot forge.
+
+Migration on the source chains is under way but slow (Bitcoin BIP-360 is a
+draft; Ethereum targets full post-quantum readiness around 2029; Solana only
+has opt-in vaults). Quantum Vault covers the gap and stays useful afterwards.
+
+## 2. What the chain stores
+
+| object | content | signed by | context |
+|---|---|---|---|
+| **Checkpoint** | source chain id, height, block hash, state root, observed-at | validators, dual signatures | `quantum-vault/v1/checkpoint` |
+| **Key binding** | classical address, PQ public key, timestamp | classical key **and** PQ key | `quantum-vault/v1/key-binding` |
+| **Ownership proof** (M5) | STARK: "I know the BIP-39 seed that derives address X" | PQ key of the claimant | `quantum-vault/v1/key-binding` |
+
+The chain **never holds or bridges assets**. This removes bridge risk and
+keeps the project outside custody regulation (MiCA CASP custody).
+
+## 3. Threat model (summary)
+
+* **Q-day attacker**: can derive any secp256k1/Ed25519/BLS private key whose
+  public key is known. Cannot break SHAKE256/SHA-256 beyond Grover's
+  square-root speedup.
+* **Silent Q-day**: the attacker may have a CRQC before anyone knows.
+  Consequences: (a) checkpoints are taken continuously and deeply finalised;
+  (b) a key binding made after the cutoff carries no weight; (c) conflicting
+  bindings for the same address are recorded, never overwritten (dispute
+  procedure, M4).
+* **Lattice cryptanalysis risk**: on 30 Nov 2026 Anthropic published a quantum
+  algorithm that solves some Ring-/Module-LWE instances asymptotically faster
+  than before. The speedup applies to large ring degrees: ML-KEM and ML-DSA fix
+  the degree at 256, so they are not practically affected. Reviewers and
+  Anthropic still recommend migrating to them. It is still a signal against
+  relying on structured lattices alone. Hence:
+  * long-lived objects (checkpoints, key bindings) use **dual signatures**
+    (ML-DSA **and** SLH-DSA, whose security rests only on SHAKE256);
+  * the key-derivation chain is hash-only, so ownership can later be proven
+    with STARKs (hash-based) without any lattice assumption;
+  * algorithm ids make it possible to add HQC, FN-DSA or others without format
+    changes.
+* **Source-chain light clients are classical.** Ethereum's sync committee
+  (BLS) and Solana's votes (Ed25519) become forgeable after Q-day. Checkpoints
+  must be finalised in Quantum Vault *before* that, which is exactly the
+  "weak-subjectivity anchor" role the vault plays for proof-of-stake chains.
+
+## 4. Cryptography (`crates/pq-crypto`)
+
+### 4.1 Algorithm registry
+
+Every encoded public key and signature is `algorithm id (1 byte) ‖ FIPS encoding`.
+
+| id | algorithm | role |
+|---|---|---|
+| `0x01` | ML-DSA-65 | default account key, transaction signatures |
+| `0x02` | ML-DSA-87 | validator keys, long-lived keys |
+| `0x10` | SLH-DSA-SHAKE-128s | hash-based half of dual signatures |
+
+Reserved: `0x00` invalid; `0x01–0x0f` lattice (FN-DSA after FIPS 206);
+`0x10–0x1f` hash-based; `0x20–0x2f` other families; `0x80–0xff`
+experimental. **Ids are permanent and never reused.**
+
+### 4.2 Contexts
+
+FIPS 204/205 `ctx` strings separate every kind of signed object:
+`transaction`, `block-seal`, `finality-vote`, `checkpoint`, `key-binding`,
+`p2p-identity`, all under `quantum-vault/v1/`. A signature made for one
+purpose cannot be replayed for another.
+
+### 4.3 Accounts
+
+`AccountId = BLAKE2b-256("quantum-vault/v1/account" ‖ alg id ‖ raw pk)`.
+32 bytes, compatible with Substrate's `AccountId32`. An unused account exposes
+only this hash; the full key appears with its first transaction.
+
+### 4.4 Key derivation
+
+```
+mnemonic ─BIP-39─▶ seed64 ─KDF(root)─▶ node ─KDF(hard junction)*─▶ node ─KDF(alg id)─▶ 32-byte keygen seed
+KDF(label, parts) = SHAKE256( Σ u32le(len) ‖ bytes ) over label and parts
+```
+
+* Hard junctions only (`//name`); soft paths are rejected.
+* The algorithm id is mixed into the last step: one path gives unrelated
+  keys per algorithm.
+* All hash-based: suited to STARK ownership proofs (M5).
+* Reference implementation: `tools/derive_reference.py`. The regression test
+  `mnemonic_derivation_regression_vector` pins the format.
+
+### 4.5 Dual signatures
+
+`M* = KDF("dual-binding", lattice_pk ‖ hash_pk) ‖ M`. Both halves sign `M*`
+under the same context, and verification requires both. Binding both keys
+prevents stripping a half or mixing halves from different keys.
+
+### 4.6 Signing mode
+
+* `sign`: deterministic (FIPS 204 `rnd = 0`, FIPS 205 `opt_rand = PK.seed`).
+* `sign_hedged`: 32 bytes of fresh randomness. Use it on hardware exposed to
+  fault or side-channel attacks (validators, wallets).
+
+### 4.7 Libraries
+
+RustCrypto `ml-dsa` 0.1 and `slh-dsa` 0.2 (pure Rust, `no_std`). Both are
+validated in CI against NIST ACVP vectors. They are not formally verified;
+`libcrux-ml-dsa` (formally verified) is the candidate replacement once its
+API is stable. The backend is private, so swapping it does not change the
+public API.
+
+## 5. Node (M1–M2, planned)
+
+* Based on `polkadot-sdk` (solochain template), used **as a dependency, not a
+  fork**.
+* `crates/pq-sp-core`: Substrate `Pair`/`Public`/`Signature` traits on top of
+  `pq-crypto`.
+* `crates/pq-host`: `#[runtime_interface]` host functions, so signature
+  verification runs natively and not inside Wasm.
+* Runtime: custom `MultiSignature`/`MultiSigner` with PQ variants; extrinsic
+  signatures under `context::TRANSACTION`.
+* Consensus: Aura (PoA) with ML-DSA-87 authority keys first; GRANDPA
+  justifications with ML-DSA later. Justification size grows with the number
+  of validators, so aggregation (STARK) is on the roadmap.
+* P2P: Noise handshake extended with a **hybrid X25519 + ML-KEM-768** KEM
+  (X-Wing style combiner). The KEM is abstracted so **HQC** (FIPS 207, code
+  based) can be added when the standard is final. Blockchain data is public,
+  so P2P encryption protects mainly metadata; authentication (peer identity
+  signed with `context::P2P_IDENTITY`) matters more.
+
+## 6. Vault pallets (M3–M4, planned)
+
+* `pallet-checkpoints`: relayers submit source-chain headers; validators attest
+  with dual signatures; Bitcoin first (PoW header chain, hash only), then
+  Ethereum finality, then Solana.
+* `pallet-key-binding`: registers `(classical address, PQ key)` with both
+  signatures; keeps every conflicting claim with its block timestamp; never
+  deletes.
+* Export format for custodians and recovery forks: a self-contained proof
+  bundle (binding + checkpoint + inclusion proof).

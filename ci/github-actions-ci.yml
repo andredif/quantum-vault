@@ -1,0 +1,32 @@
+# Move this file to .github/workflows/ci.yml (the remote tools could not write into .github).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      - name: no_std / wasm32 build (runtime compatibility)
+        run: |
+          cargo build -p qv-pq-crypto --no-default-features --target wasm32-unknown-unknown
+          cargo build -p qv-pq-crypto --no-default-features --features mnemonic --target wasm32-unknown-unknown
+      - name: Independent derivation reference
+        run: |
+          test "$(python3 tools/derive_reference.py 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about' '' '//quantum-vault//account//0' 0x01)" = \
+               "9054cd750a87c2376e632ed441f25e1bd697def147b62ce1b30d1f27925832a2"

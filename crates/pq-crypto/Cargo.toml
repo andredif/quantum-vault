@@ -1,0 +1,32 @@
+[package]
+name = "qv-pq-crypto"
+version = "0.1.0"
+description = "Crypto-agile post-quantum signatures for Quantum Vault: ML-DSA (FIPS 204), SLH-DSA (FIPS 205), dual signatures and hard key derivation"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "qv_pq_crypto"
+
+[features]
+default = ["std", "mnemonic"]
+# The crate is `no_std` + `alloc` so it can be used inside a Substrate runtime.
+std = []
+# BIP-39 mnemonic support (works without std).
+mnemonic = ["dep:bip39"]
+
+[dependencies]
+ml-dsa = { workspace = true }
+slh-dsa = { workspace = true }
+shake = { workspace = true }
+blake2 = { workspace = true }
+zeroize = { workspace = true }
+bip39 = { workspace = true, optional = true }
+
+[dev-dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+hex = "0.4"
