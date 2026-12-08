@@ -119,16 +119,34 @@ validated in CI against NIST ACVP vectors. They are not formally verified;
 API is stable. The backend is private, so swapping it does not change the
 public API.
 
-## 5. Node (M1–M2, planned)
+## 5. Node and runtime
 
-* Based on `polkadot-sdk` (solochain template), used **as a dependency, not a
-  fork**.
-* `crates/pq-sp-core`: Substrate `Pair`/`Public`/`Signature` traits on top of
-  `pq-crypto`.
-* `crates/pq-host`: `#[runtime_interface]` host functions, so signature
-  verification runs natively and not inside Wasm.
-* Runtime: custom `MultiSignature`/`MultiSigner` with PQ variants; extrinsic
-  signatures under `context::TRANSACTION`.
+### 5.1 Implemented (M1)
+
+* Base: polkadot-sdk **stable2611** solochain template, used as crates.io
+  dependencies (no fork).
+* `crates/pq-substrate` (`qv-pq-substrate`):
+  * `QvSignature { public, signature }`, both in wire encoding. Post-quantum
+    keys are too large to be account ids, so the **signature carries the key**.
+    `Verify::verify(msg, account)` checks (1) `account_id(public) == account`,
+    then (2) the signature under `context::TRANSACTION`, in that order.
+  * `QvSigner(public)`: `IdentifyAccount` → `AccountId32`. Bytes that are
+    not a valid key map into a separate hash domain and can never collide
+    with a real account.
+  * `host::qv_crypto::verify(pk, msg, ctx, sig) -> bool`: a
+    `#[runtime_interface]` host function. Verification runs natively, not in
+    Wasm. **Consensus-critical**: any change needs a new interface version.
+  * `dev`: ML-DSA-65 development accounts from the standard dev phrase.
+* Runtime (`qv-runtime`): `Signature = QvSignature`, `AccountId = AccountId32`,
+  standard `TxExtension`s; a signed transfer is ~5.3 KB.
+* Node (`qv-node`): executor host functions =
+  `(sp_io::SubstrateHostFunctions, qv_crypto::HostFunctions)`; reference
+  client commands `pq-account` / `pq-transfer`.
+
+### 5.2 Planned (M2)
+
+* `sp_core::crypto::Pair` and keystore support for ML-DSA-87, so validators
+  can hold PQ keys.
 * Consensus: Aura (PoA) with ML-DSA-87 authority keys first; GRANDPA
   justifications with ML-DSA later. Justification size grows with the number
   of validators, so aggregation (STARK) is on the roadmap.

@@ -17,7 +17,9 @@ fn time<T>(iters: u32, mut f: impl FnMut() -> T) -> f64 {
 fn main() {
     let root = SecretRoot::from_secret([42; 32]);
     let msg = [0xabu8; 256];
-    println!("| algorithm | public key (B) | signature (B) | keygen (ms) | sign (ms) | verify (ms) |");
+    println!(
+        "| algorithm | public key (B) | signature (B) | keygen (ms) | sign (ms) | verify (ms) |"
+    );
     println!("|---|---:|---:|---:|---:|---:|");
     for alg in SigAlgorithm::ALL {
         let iters = if alg.is_hash_based() { 5 } else { 200 };
@@ -25,7 +27,11 @@ fn main() {
         let kp = root.keypair(alg);
         let sign = time(iters, || kp.sign(&msg, context::TRANSACTION).unwrap());
         let sig = kp.sign(&msg, context::TRANSACTION).unwrap();
-        let verify = time(iters, || kp.public().verify(&msg, context::TRANSACTION, &sig).unwrap());
+        let verify = time(iters, || {
+            kp.public()
+                .verify(&msg, context::TRANSACTION, &sig)
+                .unwrap()
+        });
         println!(
             "| {alg} | {} | {} | {keygen:.2} | {sign:.2} | {verify:.2} |",
             alg.public_key_len(),
@@ -34,7 +40,11 @@ fn main() {
     }
     let dual = DualKeypair::from_root(&root, SigAlgorithm::MlDsa65).unwrap();
     let dsig = dual.sign(&msg, context::CHECKPOINT).unwrap();
-    let dverify = time(20, || dual.public().verify(&msg, context::CHECKPOINT, &dsig).unwrap());
+    let dverify = time(20, || {
+        dual.public()
+            .verify(&msg, context::CHECKPOINT, &dsig)
+            .unwrap()
+    });
     println!(
         "| dual ML-DSA-65 + SLH-DSA-SHAKE-128s | {} | {} | – | – | {dverify:.2} |",
         dual.public().to_bytes().len(),

@@ -3,14 +3,18 @@
 Quantum Vault: post-quantum Substrate chain that stores ownership evidence
 (checkpoints, key bindings, later STARK proofs) for Bitcoin, Ethereum and
 Solana. Read `docs/ARCHITECTURE.md` and `docs/ROADMAP.md` first; the next
-unchecked roadmap item is the default next task.
+unchecked roadmap item is the default next task. Running the node:
+`docs/DEV-CHAIN.md`.
 
 ## Commands
 
 ```bash
-cargo test                                   # all tests (NIST vectors included, ~30 s)
-cargo clippy --all-targets -- -D warnings    # must be clean
-cargo fmt --check
+SKIP_WASM_BUILD=1 cargo test                 # everything, runtime e2e included
+cargo test -p qv-pq-crypto -p qv-pq-substrate  # fast loop for crypto work (~30 s)
+SKIP_WASM_BUILD=1 cargo test -p qv-runtime --test pq_transfer
+cargo clippy -p qv-pq-crypto --all-targets -- -D warnings   # must be clean
+cargo fmt --check -p qv-pq-crypto -p qv-pq-substrate        # runtime/node keep upstream tab style
+cargo build --release -p qv-node             # needs rust-src + wasm32 target
 cargo build -p qv-pq-crypto --no-default-features --target wasm32-unknown-unknown
 cargo run --release -p qv-pq-crypto --example sizes_and_timing
 python3 tools/derive_reference.py "<mnemonic>" "<passphrase>" "//path" 0x01
@@ -35,8 +39,25 @@ python3 tools/derive_reference.py "<mnemonic>" "<passphrase>" "//path" 0x01
 6. **Signatures always use a context** from `context.rs`. Add a new constant
    for a new signed object; never sign with an empty context in production code.
 7. Secrets: no `Clone` on keypairs, no secret bytes in `Debug`, zeroize on drop.
+8. **Host functions are consensus-critical.** `qv_crypto::verify` must behave
+   identically on every node and forever for existing blocks. To change it,
+   add a `#[version(2)]` function, never edit version 1's behaviour.
+9. `QvSignature::verify` checks the account binding **before** the signature.
+   Keep both checks; the runtime e2e tests (`runtime/tests/pq_transfer.rs`)
+   must keep rejecting foreign-key and tampered extrinsics.
+10. Dev accounts (`qv_pq_substrate::dev`) use a public phrase: never endow
+    them outside `dev`/`local` presets.
 
 ## Layout
+
+```
+crates/pq-substrate/src/lib.rs   QvSignature, QvSigner, host::qv_crypto, dev accounts
+runtime/src/lib.rs               Signature = QvSignature
+runtime/src/genesis_config_presets.rs   PQ dev accounts endowed
+runtime/tests/pq_transfer.rs     end-to-end Executive tests
+node/src/service.rs              HostFunctions = (SubstrateHostFunctions, qv_crypto)
+node/src/pq_tools.rs             pq-account / pq-transfer commands
+```
 
 ```
 crates/pq-crypto/src/
@@ -56,5 +77,10 @@ crates/pq-crypto/src/
   `bip39 3` with `alloc`.
 * Tests run deps at `opt-level = 3`; SLH-DSA signing is ~0.8 s per signature
   in release, much slower unoptimised.
-* M1 will add `polkadot-sdk` crates: pin one stable release tag for every
-  `sp-*`/`frame-*`/`sc-*` crate, and expect long first builds.
+* polkadot-sdk crates are pinned to **stable2611** in the root `Cargo.toml`
+  (versions from the solochain template). Upgrade them all together.
+* Some sandboxes cannot install the wasm target: use `SKIP_WASM_BUILD=1` there.
+  The node then compiles but cannot start (no runtime blob); run the dev chain on
+  a machine with `rust-src` + `wasm32-unknown-unknown`.
+* A cold `qv-node` build takes ~1 h on 2 cores. Build the runtime tests first;
+  they catch most integration mistakes in a few minutes.

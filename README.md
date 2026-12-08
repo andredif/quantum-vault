@@ -23,6 +23,18 @@ Plan: [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Status
 
+**M1: Substrate integration**: code complete, local dev-chain run pending
+(`crates/pq-substrate`, `runtime/`, `node/`, polkadot-sdk stable2611)
+
+* Transactions are signed with **ML-DSA-65**; the signature carries the public
+  key and accounts are 32-byte hashes of it.
+* Verification runs natively through the `qv_crypto` host function.
+* The dev chain endows post-quantum dev accounts (`//Alice` … `//Ferdie`).
+* `qv-node pq-transfer` + `scripts/pq-transfer.sh` send PQ-signed transfers;
+  see [`docs/DEV-CHAIN.md`](docs/DEV-CHAIN.md).
+* Runtime end-to-end tests: valid transfer applied; replay, foreign key and
+  tampered call, signature or algorithm id rejected.
+
 **M0: post-quantum signature layer** ✅ (`crates/pq-crypto`)
 
 | algorithm | public key (B) | signature (B) | sign (ms) | verify (ms) |
@@ -49,9 +61,10 @@ Sizes include the 1-byte algorithm id for the dual row only.
 ## Build and test
 
 ```bash
-cargo test                       # unit, API and NIST vector tests
-cargo clippy --all-targets -- -D warnings
-cargo build -p qv-pq-crypto --no-default-features --target wasm32-unknown-unknown
+SKIP_WASM_BUILD=1 cargo test     # all crates, runtime e2e tests included (no Wasm needed)
+cargo build --release -p qv-node # full node, needs rust-src + wasm target (docs/DEV-CHAIN.md)
+./target/release/qv-node --dev --tmp
+scripts/pq-transfer.sh //Alice //Bob 10
 ```
 
 ## Repository layout
@@ -59,7 +72,11 @@ cargo build -p qv-pq-crypto --no-default-features --target wasm32-unknown-unknow
 ```
 crates/pq-crypto/      post-quantum signatures, derivation, account ids (M0)
   tests/vectors/       NIST ACVP subsets (see each file's `source`)
-docs/                  architecture and roadmap
+crates/pq-substrate/   Substrate glue: QvSignature, host function, dev accounts (M1)
+runtime/               FRAME runtime with PQ transaction signatures (M1)
+node/                  node binary, pq-account / pq-transfer commands (M1)
+scripts/               pq-transfer.sh
+docs/                  architecture, roadmap, dev-chain guide
 tools/                 independent reference implementations
 ci/                    GitHub Actions workflow (move to .github/workflows/)
 CLAUDE.md              working notes for Claude Code sessions
@@ -67,4 +84,5 @@ CLAUDE.md              working notes for Claude Code sessions
 
 ## License
 
-Apache-2.0
+Apache-2.0. `runtime/` and `node/` started from the polkadot-sdk solochain
+template (MIT-0).

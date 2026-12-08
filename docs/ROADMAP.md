@@ -14,18 +14,30 @@ all of them pass in CI.
 - [x] Hard-only BIP-39 derivation, algorithm separation, independent Python reference
 - [x] Dual signatures with key binding; mixing and stripping tests
 - [x] `no_std` + `alloc`
-- [ ] wasm32 build verified in CI (workflow in `ci/`, move it to `.github/workflows/`)
+- [x] wasm32 build verified (developer machine)
 
-## M1 — Substrate integration
+## M1 — Substrate integration (code complete, local run pending)
 
-- [ ] `crates/pq-sp-core`: `sp_core::crypto::{Pair, Public, Signature, CryptoType}` for ML-DSA-65/87
-- [ ] `crates/pq-host`: `#[runtime_interface]` verification host functions + benchmarks vs in-Wasm
-- [ ] `node/` + `runtime/` from the polkadot-sdk solochain template (pinned stable release)
-- [ ] Runtime `MultiSignature` with PQ variants, `AccountId32` = `account_id()`
-- [ ] Dev chain: transfers signed with ML-DSA-65 from a mnemonic
-- [ ] Extrinsic weights benchmarked for the larger signatures
+polkadot-sdk **stable2611**, from `paritytech/polkadot-sdk-solochain-template@620fd94`.
+
+- [x] `crates/pq-substrate`: `QvSignature` (carries the PQ public key) implementing
+      `sp_runtime::traits::Verify`, `QvSigner` → `AccountId32 = account_id(pk)`
+- [x] `#[runtime_interface] qv_crypto::verify`: native verification host function,
+      registered in the node executor
+- [x] `runtime/` (`qv-runtime`): `Signature = QvSignature`; template pallet removed
+- [x] `dev`/`local` presets endow ML-DSA-65 dev accounts (`//Alice` … `//Ferdie`), sudo = `//Alice`
+- [x] End-to-end runtime tests (`runtime/tests/pq_transfer.rs`): signed transfer applied by
+      `Executive`; nonce replay, foreign key, tampered call/signature/algorithm id rejected
+- [x] `node/` (`qv-node`): `pq-account` and `pq-transfer` subcommands + `scripts/pq-transfer.sh`
+- [ ] Dev chain run locally with a PQ transfer (`docs/DEV-CHAIN.md`): to be confirmed on a developer machine
+- [ ] Extrinsic weights/fees tuned for 5.3 KB signed extrinsics (moved to M2)
+- [ ] Benchmark: host function vs in-Wasm verification (moved to M2)
+- [ ] `sp_core::crypto::Pair` + keystore support (needed for validator keys, M2)
 
 ## M2 — Post-quantum consensus and networking
+
+- [ ] `sp_core::crypto::Pair`/`Public`/`AppCrypto` for ML-DSA-87 + keystore, so validators can hold PQ keys
+- [ ] Fee and weight tuning for large signatures; host-function vs Wasm verification benchmark
 
 - [ ] Aura authority keys ML-DSA-87; block seals under `context::BLOCK_SEAL`
 - [ ] GRANDPA (or a simpler BFT finality) with ML-DSA votes

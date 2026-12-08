@@ -10,7 +10,8 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  test:
+  crypto:
+    name: pq-crypto + pq-substrate
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,9 +20,9 @@ jobs:
           components: rustfmt, clippy
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
+      - run: cargo fmt --check -p qv-pq-crypto -p qv-pq-substrate
+      - run: cargo clippy -p qv-pq-crypto -p qv-pq-substrate --all-targets -- -D warnings
+      - run: cargo test -p qv-pq-crypto -p qv-pq-substrate
       - name: no_std / wasm32 build (runtime compatibility)
         run: |
           cargo build -p qv-pq-crypto --no-default-features --target wasm32-unknown-unknown
@@ -30,3 +31,25 @@ jobs:
         run: |
           test "$(python3 tools/derive_reference.py 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about' '' '//quantum-vault//account//0' 0x01)" = \
                "9054cd750a87c2376e632ed441f25e1bd697def147b62ce1b30d1f27925832a2"
+
+  runtime:
+    name: runtime e2e + node build
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: System dependencies
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler clang libudev-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rust-src
+          targets: wasm32-unknown-unknown, wasm32v1-none
+      - uses: Swatinem/rust-cache@v2
+      - name: Runtime end-to-end tests (native)
+        run: SKIP_WASM_BUILD=1 cargo test -p qv-runtime -p qv-node
+      - name: Node build with Wasm runtime
+        run: cargo build --release -p qv-node
+      - name: Smoke test
+        run: |
+          ./target/release/qv-node pq-account --suri //Alice
+          ./target/release/qv-node build-spec --chain dev > /dev/null
