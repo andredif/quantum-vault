@@ -53,6 +53,7 @@ pub fn run() -> sc_cli::Result<()> {
 		Some(Subcommand::Key(cmd)) => cmd.run(&cli),
 		Some(Subcommand::PqAccount(cmd)) => cmd.run(),
 		Some(Subcommand::PqTransfer(cmd)) => cmd.run(),
+		Some(Subcommand::PqConsensusKey(cmd)) => cmd.run(),
 		Some(Subcommand::CheckBlock(cmd)) => {
 			let runner = cli.create_runner(cmd)?;
 			runner.async_run(|config| {

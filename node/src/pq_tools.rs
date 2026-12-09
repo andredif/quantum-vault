@@ -86,6 +86,35 @@ impl PqAccountCmd {
 	}
 }
 
+/// Print the ML-DSA-87 Aura (block-seal) key of a secret URI, for `author_insertKey`.
+///
+/// Consensus keys use sp-core SURI semantics (`//Alice` = the dev phrase with a hard
+/// junction), like the sr25519 keys they replace.
+#[derive(Debug, Clone, clap::Parser)]
+pub struct PqConsensusKeyCmd {
+	/// Secret URI of the validator key, e.g. `//Alice` or "<mnemonic>//validator//0".
+	#[arg(long)]
+	pub suri: String,
+}
+
+impl PqConsensusKeyCmd {
+	pub fn run(&self) -> sc_cli::Result<()> {
+		use sp_core::crypto::Pair as _;
+		let pair = qv_pq_substrate::aura::Pair::from_string(&self.suri, None)
+			.map_err(|e| format!("invalid secret URI: {e:?}"))?;
+		let public = pair.public();
+		println!("Key type:   aura (ML-DSA-87, {} bytes)", AsRef::<[u8]>::as_ref(&public).len());
+		println!("Public key: 0x{}", hex::encode(AsRef::<[u8]>::as_ref(&public)));
+		println!();
+		println!("Insert into a running node with:");
+		println!(
+			"  author_insertKey [\"aura\", \"{}\", \"0x<public key above>\"]",
+			self.suri
+		);
+		Ok(())
+	}
+}
+
 /// Build a signed `balances.transfer_keep_alive` extrinsic and print it as hex.
 #[derive(Debug, Clone, clap::Parser)]
 pub struct PqTransferCmd {
@@ -261,6 +290,87 @@ mod tests {
 			let xt = build_transfer(&alice, bob, UNIT, 1, H256::repeat_byte(7)).unwrap();
 			assert!(Executive::apply_extrinsic(xt).is_err());
 		});
+	}
+
+	#[test]
+	fn consensus_key_matches_genesis_authority() {
+		use sp_core::crypto::Pair as _;
+		let pair = qv_pq_substrate::aura::Pair::from_string("//Alice", None).unwrap();
+		let preset: serde_json::Value = serde_json::from_slice(
+			&qv_runtime::genesis_config_presets::get_preset(
+				&sp_genesis_builder::DEV_RUNTIME_PRESET.into(),
+			)
+			.unwrap(),
+		)
+		.unwrap();
+		let authority: qv_pq_substrate::aura::Public =
+			serde_json::from_value(preset["aura"]["authorities"][0].clone()).unwrap();
+		assert_eq!(authority, pair.public());
+	}
+
+	/// Aura block production with ML-DSA-87 keys, end to end on the client side:
+	/// slot claiming via the PQ keystore, sealing, and seal verification by the
+	/// import queue's checker.
+	#[test]
+	fn aura_seals_with_ml_dsa_and_rejects_bad_seals() {
+		use qv_pq_substrate::{aura, keystore::QvKeystore};
+		use qv_runtime::opaque::Block;
+		use sc_consensus_aura::standalone::{
+			check_header_slot_and_seal, claim_slot, pre_digest, seal, SealVerificationError,
+		};
+		use sp_consensus_aura::Slot;
+		use sp_core::crypto::{key_types::AURA, Pair as _};
+		use sp_keystore::Keystore;
+		use sp_runtime::{traits::Header as _, Digest};
+
+		let alice = aura::Pair::from_string("//Alice", None).unwrap().public();
+		let bob = aura::Pair::from_string("//Bob", None).unwrap().public();
+		let authorities = vec![alice.clone(), bob.clone()];
+
+		let keystore: sp_keystore::KeystorePtr = std::sync::Arc::new(
+			QvKeystore::open(std::sync::Arc::new(sp_keystore::testing::MemoryKeystore::new()), None)
+				.unwrap(),
+		);
+		keystore.insert(AURA, "//Alice", alice.as_ref()).unwrap();
+
+		// Slot 0 belongs to Alice (index 0), slot 1 to Bob, whose key we do not hold.
+		let block_on = futures::executor::block_on;
+		assert_eq!(block_on(claim_slot::<aura::Pair>(Slot::from(0), &authorities, &keystore)), Some(alice.clone()));
+		assert_eq!(block_on(claim_slot::<aura::Pair>(Slot::from(1), &authorities, &keystore)), None);
+
+		let make_header = |slot: u64| {
+			qv_runtime::Header::new(
+				1,
+				Default::default(),
+				Default::default(),
+				Default::default(),
+				Digest { logs: vec![pre_digest::<aura::Pair>(Slot::from(slot))] },
+			)
+		};
+
+		// Valid: Alice seals her own slot.
+		let mut header = make_header(0);
+		let item = seal::<_, aura::Pair>(&header.hash(), &alice, &keystore).unwrap();
+		header.digest_mut().push(item);
+		assert!(check_header_slot_and_seal::<Block, aura::Pair>(Slot::from(1), header.clone(), &authorities).is_ok());
+
+		// Tampered header after sealing: rejected.
+		let mut tampered = header.clone();
+		tampered.set_number(2);
+		assert!(matches!(
+			check_header_slot_and_seal::<Block, aura::Pair>(Slot::from(1), tampered, &authorities),
+			Err(SealVerificationError::BadSignature)
+		));
+
+		// Alice sealing Bob's slot: rejected (wrong author for the slot).
+		let mut wrong_slot = make_header(1);
+		let item = seal::<_, aura::Pair>(&wrong_slot.hash(), &alice, &keystore).unwrap();
+		wrong_slot.digest_mut().push(item);
+		assert!(check_header_slot_and_seal::<Block, aura::Pair>(Slot::from(2), wrong_slot, &authorities).is_err());
+
+		// The seal really is an ML-DSA-87 signature.
+		let sealed = header.digest().logs().last().unwrap().encode();
+		assert!(sealed.len() > qv_pq_substrate::consensus::SIGNATURE_LEN);
 	}
 
 	#[test]

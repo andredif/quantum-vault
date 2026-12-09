@@ -143,13 +143,43 @@ public API.
   `(sp_io::SubstrateHostFunctions, qv_crypto::HostFunctions)`; reference
   client commands `pq-account` / `pq-transfer`.
 
-### 5.2 Planned (M2)
+### 5.2 Post-quantum consensus keys (M2, step 1)
 
-* `sp_core::crypto::Pair` and keystore support for ML-DSA-87, so validators
-  can hold PQ keys.
-* Consensus: Aura (PoA) with ML-DSA-87 authority keys first; GRANDPA
-  justifications with ML-DSA later. Justification size grows with the number
-  of validators, so aggregation (STARK) is on the roadmap.
+* **Scheme.** `consensus::block_seal` is an sp-core-style crypto module for
+  ML-DSA-87: fixed-size `Public` (2 592 B) and `Signature` (4 627 B), a `Pair`
+  implementing `sp_core::crypto::Pair`, crypto id `qvbs`, and every
+  signature made under `context::BLOCK_SEAL`. `consensus::aura` wraps it with
+  `app_crypto!` for the `aura` key type. The macro that generates it will
+  also generate `finality_vote` for GRANDPA, with a different crypto id and
+  context, so a seal key can never sign a vote.
+* **Secret URIs.** Consensus pairs follow sp-core SURI semantics
+  (`substrate-bip39` seed, sp-core chain codes), with Quantum Vault's
+  SHAKE256 hard derivation and no soft junctions. `--alice`, `//Alice` and
+  `author_insertKey` therefore behave as operators expect. These keys are
+  unrelated to account keys derived from the same phrase.
+* **Keystore.** `LocalKeystore` names each key file after its full public
+  key, which is far too long for ML-DSA. `QvKeystore` wraps it:
+  * ML-DSA keys are stored as `keystore/pq/<key type><blake2(pk)>`, mode
+    0600, holding the SURI and public key;
+  * the public key is re-derived and checked on load and on insert;
+  * `sign_with` picks the FIPS 204 context from the crypto id;
+  * everything else is delegated to `LocalKeystore`.
+  The node passes this keystore to every component (Aura, GRANDPA, RPC,
+  offchain workers, `generate_initial_session_keys`).
+* **Runtime side.** `RuntimePublic` for the consensus key calls the
+  host functions `keystore_public_keys`, `keystore_generate` and
+  `keystore_sign`, which use `KeystoreExt`. This makes
+  `SessionKeys::generate`, `author_rotateKeys` and `--alice` work.
+  Verification uses `qv_crypto::verify`.
+* **Header seal.** The Aura seal digest carries a 4 627-byte ML-DSA-87
+  signature over the pre-seal header hash. It is checked natively by
+  `sc_consensus_aura` during import.
+
+### 5.3 Planned (M2, steps 2–3)
+
+* GRANDPA with ML-DSA votes. Justification size grows with the number of
+  validators (~4.6 KB per precommit), so aggregation (STARK) is on the
+  roadmap.
 * P2P: Noise handshake extended with a **hybrid X25519 + ML-KEM-768** KEM
   (X-Wing style combiner). The KEM is abstracted so **HQC** (FIPS 207, code
   based) can be added when the standard is final. Blockchain data is public,

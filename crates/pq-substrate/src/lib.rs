@@ -33,12 +33,22 @@ pub use qv_pq_crypto;
 
 /// Host functions.
 pub mod host {
-    use sp_runtime_interface::{pass_by::PassFatPointerAndRead, runtime_interface};
+    use alloc::vec::Vec;
+    use sp_core::crypto::KeyTypeId;
+    #[cfg(not(substrate_runtime))]
+    use sp_externalities::ExternalitiesExt;
+    use sp_runtime_interface::{
+        pass_by::{
+            AllocateAndReturnByCodec, PassFatPointerAndDecode, PassFatPointerAndRead,
+            PassPointerAndReadCopy,
+        },
+        runtime_interface,
+    };
 
     /// Post-quantum crypto host functions.
     ///
     /// **Consensus-critical:** every node must run the same implementation.
-    /// Adding a function or changing behaviour requires a new interface version.
+    /// Never change the behaviour of an existing function; add a new version.
     #[runtime_interface]
     pub trait QvCrypto {
         /// Verify a Quantum Vault signature.
@@ -60,8 +70,79 @@ pub mod host {
             };
             pk.verify(message, context, &sig).is_ok()
         }
+
+        /// ML-DSA-87 consensus public keys of `key_type` held by the node's keystore.
+        fn keystore_public_keys(
+            &mut self,
+            key_type: PassPointerAndReadCopy<KeyTypeId, 4>,
+        ) -> AllocateAndReturnByCodec<Vec<Vec<u8>>> {
+            self.extension::<sp_keystore::KeystoreExt>()
+                .expect("No `keystore` associated for the current context!")
+                .keys(key_type)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|k| k.len() == crate::consensus::PUBLIC_LEN)
+                .collect()
+        }
+
+        /// Generate (or derive from the UTF-8 secret URI `seed`) an ML-DSA-87
+        /// consensus key, store it in the keystore under `key_type` and return
+        /// its raw public key.
+        fn keystore_generate(
+            &mut self,
+            key_type: PassPointerAndReadCopy<KeyTypeId, 4>,
+            seed: PassFatPointerAndDecode<Option<Vec<u8>>>,
+        ) -> AllocateAndReturnByCodec<Vec<u8>> {
+            use sp_core::crypto::Pair as _;
+            let suri = match seed {
+                Some(s) => alloc::string::String::from_utf8(s).expect("Seed is valid utf8!"),
+                None => {
+                    let (_, seed) = crate::consensus::block_seal::Pair::generate();
+                    alloc::format!("0x{}", sp_core::hexdisplay::HexDisplay::from(&seed))
+                }
+            };
+            let pair = crate::consensus::block_seal::Pair::from_string(&suri, None)
+                .expect("valid secret URI");
+            let public = pair.public();
+            self.extension::<sp_keystore::KeystoreExt>()
+                .expect("No `keystore` associated for the current context!")
+                .insert(key_type, &suri, public.as_ref())
+                .expect(
+                    "keystore accepts ML-DSA-87 keys (is the Quantum Vault keystore installed?)",
+                );
+            public.0.to_vec()
+        }
+
+        /// Sign `msg` with the consensus key `public` of `key_type`, scheme `crypto_id`.
+        /// Returns the raw signature, or `None` if the key is not in the keystore.
+        fn keystore_sign(
+            &mut self,
+            key_type: PassPointerAndReadCopy<KeyTypeId, 4>,
+            crypto_id: PassFatPointerAndRead<&[u8]>,
+            public: PassFatPointerAndRead<&[u8]>,
+            msg: PassFatPointerAndRead<&[u8]>,
+        ) -> AllocateAndReturnByCodec<Option<Vec<u8>>> {
+            let crypto_id: [u8; 4] = crypto_id.try_into().ok()?;
+            self.extension::<sp_keystore::KeystoreExt>()
+                .expect("No `keystore` associated for the current context!")
+                .sign_with(
+                    key_type,
+                    sp_core::crypto::CryptoTypeId(crypto_id),
+                    public,
+                    msg,
+                )
+                .ok()
+                .flatten()
+        }
     }
 }
+
+pub mod consensus;
+#[cfg(feature = "std")]
+pub mod keystore;
+
+/// Aura authority keys (ML-DSA-87, `aura` key type).
+pub use consensus::aura;
 
 /// Well-known **development** accounts. Their secret keys are public: never use them
 /// outside local dev/test chains.

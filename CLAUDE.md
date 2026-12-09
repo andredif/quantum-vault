@@ -47,16 +47,25 @@ python3 tools/derive_reference.py "<mnemonic>" "<passphrase>" "//path" 0x01
    must keep rejecting foreign-key and tampered extrinsics.
 10. Dev accounts (`qv_pq_substrate::dev`) use a public phrase: never endow
     them outside `dev`/`local` presets.
+11. **One keystore.** The node must pass `QvKeystore` (never the bare
+    `keystore_container.keystore()`) to every component, or ML-DSA keys
+    become invisible to some of them.
+12. **Consensus schemes are separated by crypto id *and* context.** A new
+    consensus key type (e.g. GRANDPA) gets a new `consensus_crypto!` module
+    with its own `CryptoTypeId` and `context::*` constant, plus an entry in
+    `consensus::SCHEMES`.
 
 ## Layout
 
 ```
 crates/pq-substrate/src/lib.rs   QvSignature, QvSigner, host::qv_crypto, dev accounts
+crates/pq-substrate/src/consensus.rs   ML-DSA-87 consensus crypto (block_seal) + aura app crypto
+crates/pq-substrate/src/keystore.rs    QvKeystore (LocalKeystore wrapper for ML-DSA keys)
 runtime/src/lib.rs               Signature = QvSignature
 runtime/src/genesis_config_presets.rs   PQ dev accounts endowed
 runtime/tests/pq_transfer.rs     end-to-end Executive tests
 node/src/service.rs              HostFunctions = (SubstrateHostFunctions, qv_crypto)
-node/src/pq_tools.rs             pq-account / pq-transfer commands
+node/src/pq_tools.rs             pq-account / pq-transfer / pq-consensus-key + Aura seal test
 ```
 
 ```

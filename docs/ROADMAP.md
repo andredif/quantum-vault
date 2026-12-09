@@ -16,7 +16,7 @@ all of them pass in CI.
 - [x] `no_std` + `alloc`
 - [x] wasm32 build verified (developer machine)
 
-## M1 — Substrate integration (code complete, local run pending)
+## M1 — Substrate integration ✅
 
 polkadot-sdk **stable2611**, from `paritytech/polkadot-sdk-solochain-template@620fd94`.
 
@@ -29,18 +29,38 @@ polkadot-sdk **stable2611**, from `paritytech/polkadot-sdk-solochain-template@62
 - [x] End-to-end runtime tests (`runtime/tests/pq_transfer.rs`): signed transfer applied by
       `Executive`; nonce replay, foreign key, tampered call/signature/algorithm id rejected
 - [x] `node/` (`qv-node`): `pq-account` and `pq-transfer` subcommands + `scripts/pq-transfer.sh`
-- [ ] Dev chain run locally with a PQ transfer (`docs/DEV-CHAIN.md`): to be confirmed on a developer machine
+- [x] Dev chain run locally with a PQ transfer (`docs/DEV-CHAIN.md`), confirmed 2026-12-09
 - [ ] Extrinsic weights/fees tuned for 5.3 KB signed extrinsics (moved to M2)
 - [ ] Benchmark: host function vs in-Wasm verification (moved to M2)
-- [ ] `sp_core::crypto::Pair` + keystore support (needed for validator keys, M2)
+- [x] `sp_core::crypto::Pair` + keystore support (done in M2)
 
 ## M2 — Post-quantum consensus and networking
 
-- [ ] `sp_core::crypto::Pair`/`Public`/`AppCrypto` for ML-DSA-87 + keystore, so validators can hold PQ keys
-- [ ] Fee and weight tuning for large signatures; host-function vs Wasm verification benchmark
+Step 1: keystore + Aura (code complete, local run pending)
 
-- [ ] Aura authority keys ML-DSA-87; block seals under `context::BLOCK_SEAL`
-- [ ] GRANDPA (or a simpler BFT finality) with ML-DSA votes
+- [x] `qv_pq_substrate::consensus::block_seal`: ML-DSA-87 `Public`/`Signature`/`Pair`
+      implementing `sp_core::crypto::Pair` (hard-only SURI derivation, PoP), `RuntimePublic`
+      via host functions; own crypto id `qvbs` and context `BLOCK_SEAL`
+- [x] `qv_pq_substrate::aura`: `app_crypto!` wrapper under the `aura` key type
+- [x] Host functions `keystore_public_keys` / `keystore_generate` / `keystore_sign`
+- [x] `QvKeystore`: wraps `LocalKeystore`, stores ML-DSA keys (hash-named files under
+      `keystore/pq`), routes signing by crypto id → context; used by Aura, GRANDPA, RPC and
+      session-key generation
+- [x] Runtime: `pallet_aura::AuthorityId` and `AuraApi` use ML-DSA-87; dev/local presets
+      derive `//Alice`, `//Bob` Aura keys
+- [x] Node: `sc_consensus_aura` with the ML-DSA pair; `pq-consensus-key` command
+- [x] Tests: keystore (insert/sign/persist/reject mismatched SURI, classical keys untouched),
+      runtime-side generate/sign through `KeystoreExt`, client-side slot claim + seal + seal
+      check (tampered header and wrong-slot author rejected), genesis authority = `//Alice`
+- [ ] Dev chain produces ML-DSA-sealed blocks on a developer machine (`--dev`, then `--chain local --alice/--bob`)
+
+Step 2: fees and weights
+
+- [ ] Fee and weight tuning for 5 KB extrinsics and 4.6 KB seals; host-function vs Wasm verification benchmark
+
+Step 3: finality and networking
+
+- [ ] GRANDPA with ML-DSA votes (new scheme `finality_vote`, context `FINALITY_VOTE`); justification size budget
 - [ ] Hybrid X25519 + ML-KEM-768 handshake; peer identity signed with ML-DSA
 - [ ] KEM abstraction with an HQC slot (enable after FIPS 207 is final)
 - [ ] 4-node local testnet in Docker

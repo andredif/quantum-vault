@@ -65,6 +65,9 @@ qv-runtime = { path = "runtime", default-features = false }
 
 # polkadot-sdk stable2611 (versions taken from paritytech/polkadot-sdk-solochain-template@620fd94)
 sp-runtime-interface = { version = "38.0.0", default-features = false }
+sp-application-crypto = { version = "50.0.0", default-features = false }
+sp-externalities = { version = "0.35.0", default-features = false }
+sp-keystore = { version = "0.50.0", default-features = false }
 clap = { version = "4.5.13" }
 frame-benchmarking-cli = { version = "65.0.0", default-features = false }
 frame-metadata-hash-extension = { version = "0.18.0", default-features = false }

@@ -70,6 +70,7 @@ hex = "0.4"
 pallet-staking = { version = "51.0.0", default-features = false, optional = true }
 
 [dev-dependencies]
+sp-keystore = { workspace = true, default-features = true }
 serde_json = { workspace = true, default-features = true }
 
 [build-dependencies]

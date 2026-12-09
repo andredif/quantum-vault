@@ -33,9 +33,36 @@ Wasm (tests, `cargo check`) set `SKIP_WASM_BUILD=1`.
 The `dev` preset endows six **post-quantum** development accounts, derived
 with ML-DSA-65 from the standard dev phrase at `//Alice`, `//Bob`, `//Charlie`,
 `//Dave`, `//Eve` and `//Ferdie`. Their secret keys are public: dev and test
-use only. Sudo is `//Alice`. Block production (Aura, sr25519) and finality
-(GRANDPA, ed25519) still use the classical Substrate keyring: they move to
-ML-DSA in milestone M2.
+use only. Sudo is `//Alice`.
+
+**Block production is post-quantum:** Aura authorities are ML-DSA-87 keys
+(`//Alice` in `--dev`, `//Alice` + `//Bob` in `local`), and every block header
+is sealed with a 4.6 KB ML-DSA-87 signature. `--dev` / `--alice` put the
+matching key into the node's keystore automatically, under
+`<base-path>/chains/<chain>/keystore/pq/`. Finality (GRANDPA) still uses
+ed25519 keys until M2 step 3.
+
+### Two validators (`local` chain)
+
+```bash
+./target/release/qv-node --chain local --alice --tmp --port 30333 --rpc-port 9944 \
+  --node-key 0000000000000000000000000000000000000000000000000000000000000001
+./target/release/qv-node --chain local --bob --tmp --port 30334 --rpc-port 9945 \
+  --bootnodes /ip4/127.0.0.1/tcp/30333/p2p/12D3KooWEyoppNCUx8Yx66oV9fJnriXwCcXwDDUA2kj6vnc6iDEp
+```
+
+The two nodes alternate slots: each seals only its own blocks with its
+ML-DSA-87 key and verifies the other's seals on import.
+
+### Consensus keys for other validators
+
+```bash
+./target/release/qv-node pq-consensus-key --suri "<mnemonic>//validator//0"
+```
+
+prints the ML-DSA-87 Aura public key. Insert it into a running node with
+`author_insertKey ["aura", "<suri>", "0x<public key>"]`. `author_rotateKeys`
+also works and generates a fresh ML-DSA-87 Aura key.
 
 ## 4. Inspect an account
 
@@ -59,6 +86,9 @@ can **read** the chain but cannot **sign** for it: it does not know the
 Quantum Vault signature type.
 
 ## 6. What to expect
+
+* Existing chain databases from before M2 are incompatible (the Aura key type
+  changed): start with `--tmp` or purge the chain.
 
 * A tampered or foreign-key extrinsic is rejected with `BadProof`
   (`runtime/tests/pq_transfer.rs` covers this without a running node).

@@ -1,33 +1,62 @@
 [package]
 name = "qv-pq-substrate"
-version = "0.1.0"
-description = "Substrate integration of Quantum Vault post-quantum signatures: SCALE types, sp_runtime::traits::Verify, host functions"
+version = "0.2.0"
+description = "Substrate integration of Quantum Vault post-quantum signatures: transaction signatures, ML-DSA-87 consensus keys, host functions, keystore"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
 rust-version.workspace = true
 
+[lints]
+workspace = true
+
 [features]
 default = ["std"]
 std = [
 	"codec/std",
+	"full_crypto",
 	"qv-pq-crypto/std",
-	"qv-pq-crypto/mnemonic",
 	"scale-info/std",
+	"sp-application-crypto/std",
 	"sp-core/std",
+	"sp-externalities/std",
+	"sp-keystore/std",
 	"sp-runtime/std",
 	"sp-runtime-interface/std",
+	"dep:hex",
+	"dep:log",
+	"dep:parking_lot",
+	"dep:serde",
+	"dep:serde_json",
 ]
-
-[lints]
-workspace = true
+# Signing with consensus keys (`Pair::sign`). Must be on whenever `sp-core/full_crypto` is.
+full_crypto = ["sp-application-crypto/full_crypto", "sp-core/full_crypto"]
+# Mirror sp-keystore's optional crypto so the keystore wrapper stays complete.
+bls-experimental = ["sp-core/bls-experimental", "sp-keystore/bls-experimental"]
+bandersnatch-experimental = ["sp-core/bandersnatch-experimental", "sp-keystore/bandersnatch-experimental"]
 
 [dependencies]
 blake2 = { workspace = true }
 codec = { workspace = true, features = ["derive"] }
 scale-info = { workspace = true, features = ["derive"] }
 qv-pq-crypto = { workspace = true, features = ["mnemonic"] }
-sp-core = { workspace = true }
+sp-application-crypto = { workspace = true, features = ["serde"] }
+sp-core = { workspace = true, features = ["serde"] }
+sp-externalities = { workspace = true }
+sp-keystore = { workspace = true }
 sp-runtime = { workspace = true }
 sp-runtime-interface = { workspace = true }
+zeroize = { workspace = true }
+
+# std only (keystore)
+hex = { version = "0.4", optional = true }
+log = { version = "0.4", optional = true }
+parking_lot = { version = "0.12", optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { workspace = true, optional = true, features = ["std"] }
+
+[dev-dependencies]
+serde_json = { workspace = true, default-features = true }
+sp-io = { workspace = true, default-features = true }
+sp-keystore = { workspace = true, default-features = true }

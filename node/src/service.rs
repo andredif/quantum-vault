@@ -8,7 +8,7 @@ use sc_service::{error::Error as ServiceError, Configuration, TaskManager, WarpS
 use sc_telemetry::{Telemetry, TelemetryWorker};
 use sc_transaction_pool_api::OffchainTransactionPoolFactory;
 use qv_runtime::{self, apis::RuntimeApi, opaque::Block};
-use sp_consensus_aura::sr25519::AuthorityPair as AuraPair;
+use qv_pq_substrate::{aura::Pair as AuraPair, keystore::QvKeystore};
 use std::{sync::Arc, time::Duration};
 
 /// Host functions available to the runtime: the standard Substrate set plus
@@ -148,6 +148,15 @@ pub fn new_full<
 		other: (block_import, grandpa_link, mut telemetry),
 	} = new_partial(&config)?;
 
+	// Keystore with ML-DSA-87 consensus key support. Used everywhere below
+	// (Aura, GRANDPA, RPC, session-key generation) so all of them see the same keys.
+	let pq_keystore_dir = match &config.keystore {
+		sc_service::config::KeystoreConfig::Path { path, .. } => Some(path.join("pq")),
+		_ => None,
+	};
+	let qv_keystore = QvKeystore::open_ptr(keystore_container.keystore(), pq_keystore_dir)
+		.map_err(|e| ServiceError::Other(format!("cannot open post-quantum keystore: {e}")))?;
+
 	let mut net_config = sc_network::config::FullNetworkConfiguration::<
 		Block,
 		<Block as sp_runtime::traits::Block>::Hash,
@@ -195,7 +204,7 @@ pub fn new_full<
 			sc_offchain::OffchainWorkers::new(sc_offchain::OffchainWorkerOptions {
 				runtime_api_provider: client.clone(),
 				is_validator: config.role.is_authority(),
-				keystore: Some(keystore_container.keystore()),
+				keystore: Some(qv_keystore.clone()),
 				offchain_db: backend.offchain_storage(),
 				transaction_pool: Some(OffchainTransactionPoolFactory::new(
 					transaction_pool.clone(),
@@ -231,7 +240,7 @@ pub fn new_full<
 	let _rpc_handlers = sc_service::spawn_tasks(sc_service::SpawnTasksParams {
 		network: Arc::new(network.clone()),
 		client: client.clone(),
-		keystore: keystore_container.keystore(),
+		keystore: qv_keystore.clone(),
 		task_manager: &mut task_manager,
 		transaction_pool: transaction_pool.clone(),
 		rpc_builder: rpc_extensions_builder,
@@ -275,7 +284,7 @@ pub fn new_full<
 				},
 				force_authoring,
 				backoff_authoring_blocks,
-				keystore: keystore_container.keystore(),
+				keystore: qv_keystore.clone(),
 				sync_oracle: sync_service.clone(),
 				justification_sync_link: sync_service.clone(),
 				block_proposal_slot_portion: SlotProportion::new(2f32 / 3f32),
@@ -295,7 +304,7 @@ pub fn new_full<
 	if enable_grandpa {
 		// if the node isn't actively participating in consensus then it doesn't
 		// need a keystore, regardless of which protocol we use below.
-		let keystore = if role.is_authority() { Some(keystore_container.keystore()) } else { None };
+		let keystore = if role.is_authority() { Some(qv_keystore.clone()) } else { None };
 
 		let grandpa_config = sc_consensus_grandpa::Config {
 			// FIXME #1578 make this available through chainspec

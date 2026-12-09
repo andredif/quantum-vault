@@ -59,6 +59,12 @@ impl SecretRoot {
         })
     }
 
+    /// The 32-byte secret of this node, for serialisation by key stores.
+    /// Handle with care: it is the whole secret of the subtree.
+    pub fn to_secret_bytes(&self) -> Zeroizing<[u8; 32]> {
+        Zeroizing::new(*self.secret)
+    }
+
     /// Derive the child for one hard junction.
     pub fn derive_hard(&self, junction: &[u8]) -> Self {
         Self {

@@ -23,7 +23,15 @@ Plan: [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Status
 
-**M1: Substrate integration**: code complete, local dev-chain run pending
+**M2 step 1: post-quantum block production**: code complete, local run pending
+
+* Aura authorities are **ML-DSA-87** keys; every block header carries an
+  ML-DSA-87 seal (context `BLOCK_SEAL`).
+* `QvKeystore` stores post-quantum consensus keys next to the classical ones;
+  `--alice`, `author_insertKey` and `author_rotateKeys` work with them.
+* Finality (GRANDPA) is still ed25519 → M2 step 3.
+
+**M1: Substrate integration** ✅ (dev chain + PQ transfer confirmed)
 (`crates/pq-substrate`, `runtime/`, `node/`, polkadot-sdk stable2611)
 
 * Transactions are signed with **ML-DSA-65**; the signature carries the public

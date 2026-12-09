@@ -8737,6 +8737,7 @@ dependencies = [
  "sp-inherents",
  "sp-io",
  "sp-keyring",
+ "sp-keystore",
  "sp-runtime",
  "sp-timestamp",
  "substrate-build-script-utils",
@@ -8760,15 +8761,25 @@ dependencies = [
 
 [[package]]
 name = "qv-pq-substrate"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "blake2 0.11.0",
+ "hex",
+ "log",
  "parity-scale-codec",
+ "parking_lot 0.12.5",
  "qv-pq-crypto",
  "scale-info",
+ "serde",
+ "serde_json",
+ "sp-application-crypto",
  "sp-core",
+ "sp-externalities",
+ "sp-io",
+ "sp-keystore",
  "sp-runtime",
  "sp-runtime-interface",
+ "zeroize",
 ]
 
 [[package]]

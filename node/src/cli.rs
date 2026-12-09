@@ -45,6 +45,9 @@ pub enum Subcommand {
 	/// Show the post-quantum (ML-DSA) account of a secret URI.
 	PqAccount(crate::pq_tools::PqAccountCmd),
 
+	/// Show the ML-DSA-87 Aura key of a secret URI (for `author_insertKey`).
+	PqConsensusKey(crate::pq_tools::PqConsensusKeyCmd),
+
 	/// Build an ML-DSA-signed balance transfer and print it as hex
 	/// (submit it with `author_submitExtrinsic`).
 	PqTransfer(crate::pq_tools::PqTransferCmd),

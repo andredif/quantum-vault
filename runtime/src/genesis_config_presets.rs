@@ -19,16 +19,23 @@ use crate::{AccountId, BalancesConfig, RuntimeGenesisConfig, SudoConfig};
 use alloc::{vec, vec::Vec};
 use frame_support::build_struct_json_patch;
 use serde_json::Value;
-use sp_consensus_aura::sr25519::AuthorityId as AuraId;
+use qv_pq_substrate::aura::{Pair as AuraPair, Public as AuraId};
+use sp_core::crypto::Pair as _;
 use sp_consensus_grandpa::AuthorityId as GrandpaId;
 use sp_genesis_builder::{self, PresetId};
 use qv_pq_substrate::dev;
 
+/// ML-DSA-87 Aura key of a development validator (sp-core SURI semantics, e.g. `//Alice`).
+/// The node derives the same key from `--alice` / `--dev`, so it can author blocks.
+fn dev_aura(suri: &str) -> AuraId {
+	AuraPair::from_string(suri, None).expect("static dev SURI is valid; qed").public()
+}
+
 /// Endowed accounts: the post-quantum (ML-DSA-65) development accounts
 /// derived from the dev phrase at `//Alice`, `//Bob`, ...
 ///
-/// Consensus keys (Aura sr25519, GRANDPA ed25519) are still the classical
-/// Substrate keyring keys; they move to ML-DSA in milestone M2.
+/// Aura keys are ML-DSA-87 (see `dev_aura`); GRANDPA keys are still the
+/// classical ed25519 keyring keys until post-quantum finality lands (M2).
 fn dev_accounts() -> Vec<AccountId> {
 	dev::NAMES.iter().map(|name| dev::account(name)).collect()
 }
@@ -61,7 +68,7 @@ fn testnet_genesis(
 pub fn development_config_genesis() -> Value {
 	testnet_genesis(
 		vec![(
-			sp_keyring::Sr25519Keyring::Alice.public().into(),
+			dev_aura("//Alice"),
 			sp_keyring::Ed25519Keyring::Alice.public().into(),
 		)],
 		dev_accounts(),
@@ -74,11 +81,11 @@ pub fn local_config_genesis() -> Value {
 	testnet_genesis(
 		vec![
 			(
-				sp_keyring::Sr25519Keyring::Alice.public().into(),
+				dev_aura("//Alice"),
 				sp_keyring::Ed25519Keyring::Alice.public().into(),
 			),
 			(
-				sp_keyring::Sr25519Keyring::Bob.public().into(),
+				dev_aura("//Bob"),
 				sp_keyring::Ed25519Keyring::Bob.public().into(),
 			),
 		],
