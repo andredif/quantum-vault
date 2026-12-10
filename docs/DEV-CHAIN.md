@@ -106,6 +106,12 @@ Quantum Vault signature type.
 scripts/benchmark-overhead.sh
 ```
 
-Builds the node with `runtime-benchmarks` and regenerates
+Builds a separate benchmark node (`target/benchmarks/`, with
+`runtime-benchmarks`) and regenerates
 `runtime/src/weights/{block,extrinsic}_weights.rs` from blocks full of
 ML-DSA-87-signed extrinsics. Review the diff, rebuild and commit.
+
+Never run a chain with a binary built with `--features runtime-benchmarks`:
+its runtime contains benchmarking code and imports extra host functions
+(`ext_benchmarking_*`). The script keeps it out of `target/release/` for
+this reason.

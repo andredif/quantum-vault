@@ -10,11 +10,16 @@
 #
 # Run it on hardware comparable to the validators', then review the diff,
 # rebuild and commit. The committed values are provisional until then.
+#
+# The benchmark binary is built into target/benchmarks/ so that it does not
+# overwrite target/release/qv-node: a runtime compiled with `runtime-benchmarks`
+# must never be used to run a normal chain.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-cargo build --release -p qv-node --features runtime-benchmarks
-./target/release/qv-node benchmark overhead \
+BENCH_TARGET=target/benchmarks
+cargo build --release -p qv-node --features runtime-benchmarks --target-dir "$BENCH_TARGET"
+"$BENCH_TARGET/release/qv-node" benchmark overhead \
   --chain dev \
   --weight-path runtime/src/weights/ \
   --warmup 10 --repeat 100

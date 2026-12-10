@@ -62,6 +62,7 @@ frame-benchmarking-cli = { workspace = true, default-features = true }
 # Local Dependencies
 qv-runtime = { workspace = true }
 qv-pq-substrate = { workspace = true, default-features = true }
+frame-benchmarking = { workspace = true, default-features = true, optional = true }
 codec = { workspace = true, default-features = true }
 hex = "0.4"
 
@@ -81,6 +82,8 @@ default = ["std"]
 std = ["qv-runtime/std"]
 # Dependencies that are only required if runtime benchmarking should be build.
 runtime-benchmarks = [
+	"dep:frame-benchmarking",
+	"frame-benchmarking/runtime-benchmarks",
 	"frame-benchmarking-cli/runtime-benchmarks",
 	"frame-system/runtime-benchmarks",
 	"pallet-transaction-payment/runtime-benchmarks",

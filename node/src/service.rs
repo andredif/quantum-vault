@@ -13,8 +13,19 @@ use std::{sync::Arc, time::Duration};
 
 /// Host functions available to the runtime: the standard Substrate set plus
 /// Quantum Vault's post-quantum signature verification.
+#[cfg(not(feature = "runtime-benchmarks"))]
 pub type HostFunctions =
 	(sp_io::SubstrateHostFunctions, qv_pq_substrate::host::qv_crypto::HostFunctions);
+
+/// With `runtime-benchmarks` the Wasm runtime also imports the benchmarking host
+/// functions (`ext_benchmarking_*`), so the node must provide them, or the runtime
+/// cannot even be instantiated.
+#[cfg(feature = "runtime-benchmarks")]
+pub type HostFunctions = (
+	sp_io::SubstrateHostFunctions,
+	frame_benchmarking::benchmarking::HostFunctions,
+	qv_pq_substrate::host::qv_crypto::HostFunctions,
+);
 
 pub(crate) type FullClient = sc_service::TFullClient<
 	Block,
