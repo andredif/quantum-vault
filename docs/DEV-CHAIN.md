@@ -92,6 +92,20 @@ Quantum Vault signature type.
 
 * A tampered or foreign-key extrinsic is rejected with `BadProof`
   (`runtime/tests/pq_transfer.rs` covers this without a running node).
-* Fees are charged as usual, including the length fee: a PQ extrinsic is
-  roughly 40× larger than an sr25519 one (5.3 KB vs ~140 B), so fee
-  parameters will need tuning before a public testnet.
+* A PQ transfer costs about 3.1 milli-UNIT. Most of it is the length fee: a
+  PQ extrinsic is about 40× larger than an sr25519 one (5.3 KB vs ~140 B),
+  and the byte fee is set so that bytes and computation cost the same per
+  block.
+* The dev preset also endows ML-DSA-87 variants of the dev accounts. Use
+  them with `--algorithm ml-dsa87`, e.g.
+  `qv-node pq-account --suri //Bob --algorithm ml-dsa87`.
+
+## 7. Calibrate weights on your hardware
+
+```bash
+scripts/benchmark-overhead.sh
+```
+
+Builds the node with `runtime-benchmarks` and regenerates
+`runtime/src/weights/{block,extrinsic}_weights.rs` from blocks full of
+ML-DSA-87-signed extrinsics. Review the diff, rebuild and commit.

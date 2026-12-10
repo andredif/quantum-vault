@@ -36,7 +36,7 @@ polkadot-sdk **stable2611**, from `paritytech/polkadot-sdk-solochain-template@62
 
 ## M2 — Post-quantum consensus and networking
 
-Step 1: keystore + Aura (code complete, local run pending)
+Step 1: keystore + Aura ✅
 
 - [x] `qv_pq_substrate::consensus::block_seal`: ML-DSA-87 `Public`/`Signature`/`Pair`
       implementing `sp_core::crypto::Pair` (hard-only SURI derivation, PoP), `RuntimePublic`
@@ -52,11 +52,21 @@ Step 1: keystore + Aura (code complete, local run pending)
 - [x] Tests: keystore (insert/sign/persist/reject mismatched SURI, classical keys untouched),
       runtime-side generate/sign through `KeystoreExt`, client-side slot claim + seal + seal
       check (tampered header and wrong-slot author rejected), genesis authority = `//Alice`
-- [ ] Dev chain produces ML-DSA-sealed blocks on a developer machine (`--dev`, then `--chain local --alice/--bob`)
+- [x] Dev chain produces ML-DSA-sealed blocks on a developer machine (`--dev`), confirmed 2026-12-10
+- [ ] Two-validator `local` chain (`--alice` / `--bob`) cross-verifying seals
 
-Step 2: fees and weights
+Step 2: fees and weights (code complete, calibration run pending)
 
-- [ ] Fee and weight tuning for 5 KB extrinsics and 4.6 KB seals; host-function vs Wasm verification benchmark
+- [x] `verify_cost` example: `QvSignature::verify` costs 181 µs (ML-DSA-65) / 269 µs (ML-DSA-87)
+      vs 37 µs for sr25519 on the 2-core cloud VM
+- [x] Runtime `ExtrinsicBaseWeight` = 375 µs (provisional, worst case ML-DSA-87) instead of
+      Substrate's sr25519-based 108 µs; `RuntimeBlockWeights` built from our own base weights
+- [x] Length fee derived so that filling a block by bytes costs the same as by weight
+      (~381 000 planck/byte); a PQ transfer pays ~3.1 milli-UNIT, length being the main part
+- [x] Capacity: 735 PQ transfers per block (length-bound; 1 436 by weight) ≈ 122 TPS
+- [x] `benchmark overhead` signs with ML-DSA-87 (worst case); ML-DSA-87 dev accounts endowed
+- [x] Chain specs use protocol id `qv` instead of Substrate's default `sup`
+- [ ] Run `scripts/benchmark-overhead.sh` on reference hardware and commit the measured weights
 
 Step 3: finality and networking
 

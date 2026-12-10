@@ -56,6 +56,8 @@ pallet-transaction-payment-rpc-runtime-api = { workspace = true }
 
 # Quantum Vault
 qv-pq-substrate = { workspace = true }
+# Used by the generated files in src/weights/ (`benchmark overhead`).
+sp-weights = { workspace = true }
 
 # Used for runtime benchmarking
 frame-benchmarking = { optional = true, workspace = true }
@@ -83,6 +85,7 @@ std = [
 	"frame-try-runtime?/std",
 	"pallet-aura/std",
 	"qv-pq-substrate/std",
+	"sp-weights/std",
 	"pallet-balances/std",
 	"pallet-grandpa/std",
 	"pallet-sudo/std",

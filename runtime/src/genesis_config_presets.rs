@@ -31,13 +31,14 @@ fn dev_aura(suri: &str) -> AuraId {
 	AuraPair::from_string(suri, None).expect("static dev SURI is valid; qed").public()
 }
 
-/// Endowed accounts: the post-quantum (ML-DSA-65) development accounts
-/// derived from the dev phrase at `//Alice`, `//Bob`, ...
+/// Endowed accounts: the post-quantum development accounts derived from the
+/// dev phrase at `//Alice`, `//Bob`, ..., each as ML-DSA-65 (default) and
+/// ML-DSA-87 (worst case, used by `benchmark overhead`).
 ///
 /// Aura keys are ML-DSA-87 (see `dev_aura`); GRANDPA keys are still the
 /// classical ed25519 keyring keys until post-quantum finality lands (M2).
 fn dev_accounts() -> Vec<AccountId> {
-	dev::NAMES.iter().map(|name| dev::account(name)).collect()
+	dev::endowed_accounts()
 }
 
 // Returns the genesis config presets populated with given parameters.

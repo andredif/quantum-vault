@@ -160,17 +160,36 @@ pub mod dev {
 
     /// ML-DSA-65 keypair of a development account.
     pub fn keypair(name: &str) -> Keypair {
+        keypair_with(name, SigAlgorithm::MlDsa65)
+    }
+
+    /// Keypair of a development account for a given account algorithm.
+    pub fn keypair_with(name: &str, algorithm: SigAlgorithm) -> Keypair {
         let mut path = alloc::string::String::from("//");
         path.push_str(name);
         SecretRoot::from_mnemonic(DEV_PHRASE, "")
             .and_then(|root| root.derive_path(&path))
             .expect("dev phrase and paths are valid; qed")
-            .keypair(SigAlgorithm::MlDsa65)
+            .keypair(algorithm)
     }
 
-    /// Account id of a development account.
+    /// Account id of a development account (ML-DSA-65).
     pub fn account(name: &str) -> AccountId32 {
-        QvSigner::from(keypair(name).public()).into_account()
+        account_with(name, SigAlgorithm::MlDsa65)
+    }
+
+    /// Account id of a development account for a given account algorithm.
+    pub fn account_with(name: &str, algorithm: SigAlgorithm) -> AccountId32 {
+        QvSigner::from(keypair_with(name, algorithm).public()).into_account()
+    }
+
+    /// Every account endowed by the dev/local presets: each name with ML-DSA-65
+    /// and with ML-DSA-87 (the latter is the worst case used by `benchmark overhead`).
+    pub fn endowed_accounts() -> alloc::vec::Vec<AccountId32> {
+        [SigAlgorithm::MlDsa65, SigAlgorithm::MlDsa87]
+            .iter()
+            .flat_map(|alg| NAMES.iter().map(move |n| account_with(n, *alg)))
+            .collect()
     }
 }
 

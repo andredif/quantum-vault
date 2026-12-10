@@ -10,6 +10,7 @@ pub fn development_chain_spec() -> Result<ChainSpec, String> {
 		None,
 	)
 	.with_name("Quantum Vault Development")
+	.with_protocol_id("qv")
 	.with_id("dev")
 	.with_chain_type(ChainType::Development)
 	.with_genesis_config_preset_name(sp_genesis_builder::DEV_RUNTIME_PRESET)
@@ -22,6 +23,7 @@ pub fn local_chain_spec() -> Result<ChainSpec, String> {
 		None,
 	)
 	.with_name("Quantum Vault Local Testnet")
+	.with_protocol_id("qv")
 	.with_id("local_testnet")
 	.with_chain_type(ChainType::Local)
 	.with_genesis_config_preset_name(sp_genesis_builder::LOCAL_TESTNET_RUNTIME_PRESET)

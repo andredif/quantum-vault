@@ -175,7 +175,31 @@ public API.
   signature over the pre-seal header hash. It is checked natively by
   `sc_consensus_aura` during import.
 
-### 5.3 Planned (M2, steps 2–3)
+### 5.3 Fees, weights and capacity (M2, step 2)
+
+* **Verification cost.** `QvSignature::verify` (key decode, account
+  binding and native ML-DSA verification) costs 181 µs for ML-DSA-65 and
+  269 µs for ML-DSA-87 accounts, against 37 µs for sr25519
+  (`crates/pq-substrate/examples/verify_cost.rs`).
+* **Base weights.** Substrate's default `ExtrinsicBaseWeight` (108 µs) was
+  measured with sr25519, so it would let blocks overrun their time budget.
+  `runtime/src/weights/` holds our own values: provisionally 375 µs per
+  extrinsic (default + worst-case ML-DSA-87 delta + 10 %). They are replaced
+  by `scripts/benchmark-overhead.sh`, which runs `benchmark overhead` with
+  ML-DSA-87-signed remarks.
+* **Length fee.** With 1 planck/byte, filling a block by length would cost
+  about 1/400 000 of filling it by weight, and PQ extrinsics are 40× larger
+  than sr25519 ones. That makes length the obvious spam vector. The byte fee
+  is therefore derived, not chosen: `fee(normal max weight) / normal max
+  length`, about 381 000 planck/byte. Filling a block costs the same either
+  way.
+* **Result.** A signed ML-DSA-65 transfer (5.3 KB) costs about 3.1
+  milli-UNIT: 2.0 for length, 0.67 for dispatch weight, 0.375 base. A block
+  holds 735 such transfers (limited by length; 1 436 by weight), about 122
+  TPS with 6 s blocks. The Aura seal (4.6 KB) is in the header and does not
+  count against block length.
+
+### 5.4 Planned (M2, step 3)
 
 * GRANDPA with ML-DSA votes. Justification size grows with the number of
   validators (~4.6 KB per precommit), so aggregation (STARK) is on the

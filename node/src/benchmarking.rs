@@ -39,7 +39,9 @@ impl frame_benchmarking_cli::ExtrinsicBuilder for RemarkBuilder {
 	}
 
 	fn build(&self, nonce: u32) -> std::result::Result<OpaqueExtrinsic, &'static str> {
-		let acc = dev::keypair("Bob");
+		// ML-DSA-87 is the most expensive account algorithm to verify, so the
+		// overhead benchmark measures the worst case.
+		let acc = dev::keypair_with("Bob", qv_pq_substrate::qv_pq_crypto::SigAlgorithm::MlDsa87);
 		let extrinsic: OpaqueExtrinsic = create_benchmark_extrinsic(
 			self.client.as_ref(),
 			&acc,
@@ -78,7 +80,9 @@ impl frame_benchmarking_cli::ExtrinsicBuilder for TransferKeepAliveBuilder {
 	}
 
 	fn build(&self, nonce: u32) -> std::result::Result<OpaqueExtrinsic, &'static str> {
-		let acc = dev::keypair("Bob");
+		// ML-DSA-87 is the most expensive account algorithm to verify, so the
+		// overhead benchmark measures the worst case.
+		let acc = dev::keypair_with("Bob", qv_pq_substrate::qv_pq_crypto::SigAlgorithm::MlDsa87);
 		let extrinsic: OpaqueExtrinsic = create_benchmark_extrinsic(
 			self.client.as_ref(),
 			&acc,

@@ -23,7 +23,17 @@ Plan: [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Status
 
-**M2 step 1: post-quantum block production**: code complete, local run pending
+**M2 step 2: fees and weights**: code complete, hardware calibration pending
+
+* Base extrinsic weight accounts for ML-DSA verification (375 µs, vs
+  Substrate's sr25519-based 108 µs).
+* Byte fee derived so filling a block by length costs the same as by weight.
+  A PQ transfer costs about 3.1 milli-UNIT; a block holds 735 of them
+  (about 122 TPS).
+* `scripts/benchmark-overhead.sh` measures the real base weights with
+  ML-DSA-87-signed extrinsics.
+
+**M2 step 1: post-quantum block production** ✅ (ML-DSA-87 Aura seals confirmed on a dev chain)
 
 * Aura authorities are **ML-DSA-87** keys; every block header carries an
   ML-DSA-87 seal (context `BLOCK_SEAL`).
