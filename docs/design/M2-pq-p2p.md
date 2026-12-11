@@ -1,6 +1,6 @@
 # M2 step 4 — Post-quantum P2P transport and node identity
 
-Status: **proposal** (awaiting approval before any code)
+Status: **accepted** (11 Dec 2026, HQC-3) — spike done, see §12
 Target: polkadot-sdk stable2611 — litep2p 0.17.0, sc-network 0.62.0, snow 0.9.7
 
 ## 1. Goal and threat
@@ -85,16 +85,18 @@ Noise_XXhfs_25519+QvKem768h_ChaChaPoly_SHA256
 is domain-separated from libp2p's and from any other Noise use).
 
 ```
--> e, e1                       e1 = ML-KEM-768 ek || HQC pk   (fresh per connection)
-<- e, ee, ekem1, s, es, payload_R
-                               ekem1 = ML-KEM ct || HQC ct
--> s, se, payload_I
+-> e, e1                       e1 = ML-KEM-768 ek || HQC-3 pk   (fresh per connection)
+<- e, ee, ekem1, s, es         ekem1 = ML-KEM ct || HQC-3 ct
+-> s, se
+== transport mode ==
+-> identity_I                  (first transport frame of each side, §4.2)
+<- identity_R
 ```
 
 **Composite KEM `QvKem768h`** (implements `snow::types::Kem`):
 
 ```
-ss = SHAKE256-KDF(label = "qv/p2p/kem-combiner/v1",
+ss = SHAKE256-KDF(label = "quantum-vault/v1/p2p/kem-combiner",
                   ss_mlkem || ss_hqc || ct_mlkem || ct_hqc || ek_mlkem || pk_hqc, 32)
 ```
 
@@ -112,19 +114,37 @@ recovers the victim's static X25519 secret from its public key, replays the
 victim's old (validly signed) payload and completes the DH — full
 impersonation.
 
-So the signed message becomes the Noise handshake hash at the point the
-payload is written, which commits to both ephemerals, the KEM public key
-and ciphertext, and the static keys:
+So the signature must cover the session transcript. The spike showed that
+signing `h` *inside* a handshake payload does not work cleanly: snow
+processes all tokens of a message (`e, ee, ekem1, s, es`) and the payload in
+one `write_message` call, so the payload can only sign the hash of the
+*previous* message, which does not cover the signer's own ephemerals.
+
+Decision: the identity is sent in the **first transport frame** of each
+side, signed over the **final** handshake hash (both ephemerals, KEM public
+key and ciphertext, both static keys), with a role label against
+reflection:
 
 ```
-identity_sig = ML-DSA-87.Sign(sk_id, msg = h, ctx = P2P_IDENTITY)
+identity_X = protobuf(PublicKey{MlDsa87, pk_X})
+          || ML-DSA-87.Sign(sk_X, msg = role_X || h_final, ctx = P2P_IDENTITY)
+role_X ∈ { "initiator", "responder" }
 ```
+
+The Noise payloads of messages 2 and 3 carry only the `extensions`
+(stream muxers). The connection is not handed to the upper layers (and the
+`PeerId` is not checked against the dialed one) until the peer's identity
+frame has verified. Cost: the initiator learns the responder's identity
+half a round trip later than today; litep2p's multistream negotiation
+after the handshake dominates anyway.
 
 `P2P_IDENTITY` is the FIPS 204 context string already defined in
 `qv-pq-crypto::context`. Signatures are hedged (randomised): unlike
 GRANDPA there is nothing to re-sign, and hedging is the FIPS default.
 
-A replayed payload never verifies, because `h` differs on every connection.
+A replayed identity frame never verifies, because `h_final` differs on
+every connection, and an initiator's frame cannot be reflected back as a
+responder's.
 
 ### 4.3 Identity key and PeerId
 
@@ -145,25 +165,23 @@ A replayed payload never verifies, because `h` differs on every connection.
   `webrtc-direct` listen addresses are refused at start-up.
 - QUIC is not enabled by sc-network for litep2p; it stays off.
 
-## 5. Sizes and cost
+## 5. Sizes and cost (measured in the spike)
 
-Sizes in bytes. HQC sizes are from the round-4 submission and must be
-re-checked against the FIPS 207 draft.
+| Flight | Content | Bytes |
+|---|---|---|
+| msg 1 (I→R) | e 32, ML-KEM ek 1184, HQC-3 pk 4514 | 5,730 |
+| msg 2 (R→I) | e 32, ct 1088 + 8978 (+16 tag), s 48 | 10,178 |
+| msg 3 (I→R) | s 48 + tag | 64 |
+| identity_I, identity_R | pk 2593, sig 4628, tag | 7,237 each |
+| **Total** | once per connection | **30,446** |
 
-| Message | Content | HQC-1 | HQC-3 |
-|---|---|---|---|
-| 1 (I→R) | e 32, ek 1184, HQC pk | ~3.5 K | ~5.7 K |
-| 2 (R→I) | e 32, ct 1088, HQC ct, s 48, payload ~7.3 K | ~12.9 K | ~17.5 K |
-| 3 (I→R) | s 48, payload ~7.3 K | ~7.4 K | ~7.4 K |
-| **Total** | once per connection | **~24 K** | **~31 K** |
+Every flight is well below the Noise limit (65,535). CPU on the cloud
+sandbox (2 vCPU, release build): composite keygen 0.45 ms, encapsulation
+0.97 ms, decapsulation 1.29 ms; the complete handshake **including both
+ML-DSA-87 identities, both sides on one thread: 5.5 ms**. Negligible next to
+block import. After the handshake the transport (ChaChaPoly) is unchanged.
 
-Payload = protobuf(pk 2592) + signature 4627 + Noise tags. Every message is
-well below `MAX_NOISE_MSG_LEN` (65536). CPU: one ML-KEM, one HQC and two
-ML-DSA-87 operations per side, all sub-millisecond to a few ms; negligible
-next to block import. After the handshake the transport (ChaChaPoly) is
-unchanged.
-
-## 6. Open decision: HQC-1 or HQC-3
+## 6. Decision: HQC-1 or HQC-3
 
 - **HQC-3** matches ML-KEM-768 (NIST category 3). +~7 KB per connection.
 - **HQC-1** is enough against quantum attackers (category 1 ≈ AES-128)
@@ -173,18 +191,30 @@ Recommendation: **HQC-3**. It is consistent with the rest of the chain
 (ML-KEM-768, ML-DSA-87); the handshake happens once per connection, so the
 size difference does not matter.
 
-## 7. Implementation libraries (to confirm in the spike)
+**Decided: HQC-3** (11 Dec 2026).
 
-| Primitive | Candidate | Note |
+## 7. Implementation libraries (decided in the spike)
+
+| Primitive | Crate | Why |
 |---|---|---|
-| ML-KEM-768 | RustCrypto `ml-kem` | same family as `ml-dsa` already used; pure Rust |
-| HQC | `pqcrypto-hqc` (PQClean, C) or liboqs (`oqs`) | no mature pure-Rust HQC; must track FIPS 207 draft parameters; constant-time decoding to be checked |
-| ML-DSA-87 | `qv-pq-crypto` | already in place |
+| ML-KEM-768 | RustCrypto `ml-kem` 0.3.7 | pure Rust, same family as `ml-dsa`; seed-based keys, deterministic encapsulation API |
+| HQC-3 | RustCrypto `hqc-kem` 0.1.0-rc.2 | pure Rust; tracks the official HQC reference after v5.0.0 (Feb 2026 sampling update); official KATs for all three levels pass (`cargo test --test kat`: 6/6); ships constant-time check tests |
+| ML-DSA-87 | `qv-pq-crypto` | already in place (hedged signing) |
 | X25519 | `x25519-dalek` (already used by litep2p) | unchanged |
 
-HQC goes behind a cargo feature **and** a protocol version byte in the
-Noise prologue: if FIPS 207 final changes the parameters, the wire version
-bumps and old/new nodes refuse each other cleanly.
+Rejected: `pqcrypto-hqc` 0.2.2 (PQClean, C) still ships the **old round-4
+HQC** (HQC-1 pk 2249 B vs 2241 B in v5) and PQClean is no longer the
+reference; liboqs (`oqs`) would add a C/CMake build to every node.
+
+Caveats: `hqc-kem` is a release candidate and not audited, and
+**FIPS 207 is not published yet**, not even as an initial public draft
+(still the case in early December 2026). Mitigations: HQC sits inside a
+composite with ML-KEM and X25519, so a bug in it alone does not break
+the channel. HQC is behind a cargo feature, and a **wire version byte**
+in the Noise prologue (`qv-p2p/1`). If FIPS 207 changes parameters or
+encodings, the version bumps and old and new nodes refuse each other
+cleanly. Only ephemeral HQC keys are used, so the expected seed-only
+private-key format of FIPS 207 does not affect us.
 
 ## 8. Vendoring
 
@@ -193,7 +223,7 @@ generalised to a list of crates):
 
 | Crate | Change | Estimated size |
 |---|---|---|
-| snow 0.9.7 | add `KemChoice::QvKem768h`, name string | ~20 lines |
+| snow 0.9.7 | add `KemChoice::QvKem768h`; raise `MAXKEMPUBLEN` 4096→8192 and `MAXKEMCTLEN` 4096→12288 (composite pk 5698 B, ct 10066 B) | ~10 lines (spike-verified) |
 | litep2p 0.17.0 | ML-DSA key type, PeerId, payload signing over `h`, `XXhfs` parameters, KEM resolver, Ed25519 rejection, WebRTC off | ~300–500 lines |
 | sc-network 0.62.0 | `NodeKeyConfig`, key file name, litep2p keypair conversion, `signature.rs` | ~50–100 lines |
 
@@ -211,7 +241,7 @@ most often; `check-vendor.sh` catches drift.
   - two ML-DSA peers connect and exchange data;
   - Ed25519 peer → rejected;
   - **simulated quantum attacker**: given the victim's static X25519
-    secret and a recorded payload, the replay must fail;
+    secret and a recorded identity frame, the replay must fail;
   - message sizes asserted against §5.
 - **Node:** `--node-key` derives a stable `Qm…` PeerId; new tool
   `qv-node p2p-peer-id --node-key <hex>` prints it (for bootnodes).
@@ -221,8 +251,7 @@ most often; `check-vendor.sh` catches drift.
 
 ## 10. Plan
 
-1. Spike: HQC library choice and FIPS 207 draft parameters; confirm
-   `snow` HFS works with a custom `Kem`.
+1. ~~Spike~~ — done, §12.
 2. `crates/pq-p2p`: composite KEM + combiner + ML-DSA identity helpers + tests.
 3. Vendor snow and litep2p, apply patches, handshake tests.
 4. Vendor sc-network, node key, CLI tool, docs, `check-vendor.sh` for
@@ -234,3 +263,23 @@ most often; `check-vendor.sh` catches drift.
 - Authority discovery (not used by this solochain).
 - Encrypting/obfuscating PeerIds or traffic analysis resistance.
 - The 4-node Docker testnet (next M2 item, after this step).
+
+## 12. Spike results (11 Dec 2026)
+
+Throwaway crate outside the repo: vendored snow 0.9.7 with the §8 patch,
+`hfs` feature, a `QvKem768h` implementing `snow::types::Kem`, served by a
+`CryptoResolver` chained (`FallbackResolver`) in front of snow's default
+resolver. Results:
+
+- `Noise_XXhfs_25519+QvKem768h_ChaChaPoly_SHA256` parses and completes
+  between initiator and responder; both sides get the same `h_final`.
+- The composite KEM round-trips; flipping one bit in either the ML-KEM or
+  the HQC part of the ciphertext yields a different key. This shows both
+  components feed the session key.
+- Identity frames verify. A frame replayed with another session's
+  `h_final`, or reflected with the other role label, is rejected.
+- Sizes and timings as in §5.
+- Found: the KEM buffer limits in snow (§8) and the payload-signing issue
+  that moved the identity to the first transport frame (§4.2).
+
+The spike code becomes the starting point of `crates/pq-p2p` (step 2 of §10).
