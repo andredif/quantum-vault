@@ -1,16 +1,45 @@
-//! PROVISIONAL: replace by running `scripts/benchmark-overhead.sh` on reference hardware.
+
+//! THIS FILE WAS AUTO-GENERATED USING THE SUBSTRATE BENCHMARK CLI VERSION 65.0.0
+//! DATE: 2026-12-11 (Y/M/D)
+//! HOSTNAME: `projects`, CPU: `AMD Ryzen 7 3750H with Radeon Vega Mobile Gfx`
 //!
-//! Block execution overhead is not affected by account signatures, so this is
-//! Substrate's default (stable2611) until our own benchmark run replaces it.
+//! SHORT-NAME: `block`, LONG-NAME: `BlockExecution`, RUNTIME: `Quantum Vault Development`
+//! WARMUPS: `10`, REPEAT: `100`
+//! WEIGHT-PATH: `runtime/src/weights/`
+//! WEIGHT-METRIC: `Average`, WEIGHT-MUL: `1.0`, WEIGHT-ADD: `0`
+
+// Executed Command:
+//   target/benchmarks/release/qv-node
+//   benchmark
+//   overhead
+//   --chain
+//   dev
+//   --weight-path
+//   runtime/src/weights/
+//   --warmup
+//   10
+//   --repeat
+//   100
 
 use sp_core::parameter_types;
 use sp_weights::{constants::WEIGHT_REF_TIME_PER_NANOS, Weight};
 
 parameter_types! {
-	/// Time to execute an empty block.
-	/// PROVISIONAL: Substrate default (431_614 ns), not yet measured for Quantum Vault.
+	/// Weight of executing an empty block.
+	/// Calculated by multiplying the *Average* with `1.0` and adding `0`.
+	///
+	/// Stats nanoseconds:
+	///   Min, Max: 1_361_180, 22_983_182
+	///   Average:  2_548_332
+	///   Median:   2_130_540
+	///   Std-Dev:  2207334.2
+	///
+	/// Percentiles nanoseconds:
+	///   99th: 6_927_490
+	///   95th: 3_970_597
+	///   75th: 2_465_760
 	pub const BlockExecutionWeight: Weight =
-		Weight::from_parts(WEIGHT_REF_TIME_PER_NANOS.saturating_mul(431_614), 0);
+		Weight::from_parts(WEIGHT_REF_TIME_PER_NANOS.saturating_mul(2_548_332), 0);
 }
 
 #[cfg(test)]
@@ -18,10 +47,21 @@ mod test_weights {
 	use sp_weights::constants;
 
 	/// Checks that the weight exists and is sane.
+	// NOTE: If this test fails but you are sure that the generated values are fine,
+	// you can delete it.
 	#[test]
 	fn sane() {
 		let w = super::BlockExecutionWeight::get();
-		assert!(w.ref_time() >= 100u64 * constants::WEIGHT_REF_TIME_PER_MICROS, "Weight should be at least 100 µs.");
-		assert!(w.ref_time() <= 50u64 * constants::WEIGHT_REF_TIME_PER_MILLIS, "Weight should be at most 50 ms.");
+
+		// At least 100 µs.
+		assert!(
+			w.ref_time() >= 100u64 * constants::WEIGHT_REF_TIME_PER_MICROS,
+			"Weight should be at least 100 µs."
+		);
+		// At most 50 ms.
+		assert!(
+			w.ref_time() <= 50u64 * constants::WEIGHT_REF_TIME_PER_MILLIS,
+			"Weight should be at most 50 ms."
+		);
 	}
 }
