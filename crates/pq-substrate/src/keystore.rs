@@ -492,6 +492,36 @@ mod tests {
     }
 
     #[test]
+    fn keystore_signing_is_deterministic_and_scheme_bound() {
+        use sp_core::crypto::key_types::GRANDPA;
+        let ks = ks(None);
+        let p = crate::consensus::finality_vote::Pair::from_string("//Alice", None).unwrap();
+        ks.insert(GRANDPA, "//Alice", p.public().as_ref()).unwrap();
+        let id = crate::consensus::finality_vote::CRYPTO_ID;
+        let a = ks
+            .sign_with(GRANDPA, id, p.public().as_ref(), b"vote")
+            .unwrap()
+            .unwrap();
+        let b = ks
+            .sign_with(GRANDPA, id, p.public().as_ref(), b"vote")
+            .unwrap()
+            .unwrap();
+        assert_eq!(a, b, "GRANDPA needs stable signatures");
+        let sig = crate::consensus::finality_vote::Signature::try_from(&a[..]).unwrap();
+        assert!(crate::consensus::finality_vote::Pair::verify(
+            &sig,
+            b"vote",
+            &p.public()
+        ));
+        // The key is registered for GRANDPA only: no Aura seal can be produced with it.
+        assert_eq!(
+            ks.sign_with(AURA, block_seal::CRYPTO_ID, p.public().as_ref(), b"vote")
+                .unwrap(),
+            None
+        );
+    }
+
+    #[test]
     fn keys_persist_across_restarts() {
         let dir = std::env::temp_dir().join(format!("qv-ks-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

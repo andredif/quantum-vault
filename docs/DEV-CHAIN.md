@@ -39,8 +39,10 @@ use only. Sudo is `//Alice`.
 (`//Alice` in `--dev`, `//Alice` + `//Bob` in `local`), and every block header
 is sealed with a 4.6 KB ML-DSA-87 signature. `--dev` / `--alice` put the
 matching key into the node's keystore automatically, under
-`<base-path>/chains/<chain>/keystore/pq/`. Finality (GRANDPA) still uses
-ed25519 keys until M2 step 3.
+`<base-path>/chains/<chain>/keystore/pq/`.
+
+**Finality is post-quantum too:** GRANDPA votes are ML-DSA-87 signatures
+(7.3 KB per precommit), so every justification is a post-quantum proof.
 
 ### Two validators (`local` chain)
 
@@ -52,7 +54,9 @@ ed25519 keys until M2 step 3.
 ```
 
 The two nodes alternate slots: each seals only its own blocks with its
-ML-DSA-87 key and verifies the other's seals on import.
+ML-DSA-87 key and verifies the other's seals on import. With two GRANDPA
+authorities, finality needs **both** votes, so `finalized #N` advances only if
+the ML-DSA votes travel over the network and verify on the other side.
 
 ### Consensus keys for other validators
 
@@ -87,8 +91,8 @@ Quantum Vault signature type.
 
 ## 6. What to expect
 
-* Existing chain databases from before M2 are incompatible (the Aura key type
-  changed): start with `--tmp` or purge the chain.
+* Existing chain databases from before M2 are incompatible (the Aura and
+  GRANDPA key types changed): start with `--tmp` or purge the chain.
 
 * A tampered or foreign-key extrinsic is rejected with `BadProof`
   (`runtime/tests/pq_transfer.rs` covers this without a running node).

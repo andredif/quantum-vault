@@ -62,12 +62,19 @@ python3 tools/derive_reference.py "<mnemonic>" "<passphrase>" "//path" 0x01
     block by length or by weight). If you change block length, block weight
     or `WeightToFee`, the fee follows automatically; keep the
     `fees_and_weights` tests passing.
+15. **Consensus signatures must stay deterministic** (GRANDPA re-signs stored
+    votes). Never switch `QvKeystore` or `consensus_crypto!` to hedged ML-DSA.
+16. **`vendor/sp-consensus-grandpa` is patched upstream code.** Change it only
+    through `vendor/sp-consensus-grandpa.patch` (see `vendor/README.md`) and keep
+    `scripts/check-vendor.sh` green. Validator sets above ~100 need the GRANDPA
+    gossip cap raised first (`docs/design/M2-pq-finality.md` §5).
 
 ## Layout
 
 ```
 crates/pq-substrate/src/lib.rs   QvSignature, QvSigner, host::qv_crypto, dev accounts
-crates/pq-substrate/src/consensus.rs   ML-DSA-87 consensus crypto (block_seal) + aura app crypto
+crates/pq-substrate/src/consensus.rs   ML-DSA-87 consensus crypto (block_seal, finality_vote) + aura/grandpa app crypto
+vendor/sp-consensus-grandpa/     patched upstream crate (ML-DSA GRANDPA keys); vendor/README.md
 crates/pq-substrate/src/keystore.rs    QvKeystore (LocalKeystore wrapper for ML-DSA keys)
 runtime/src/lib.rs               Signature = QvSignature
 runtime/src/genesis_config_presets.rs   PQ dev accounts endowed

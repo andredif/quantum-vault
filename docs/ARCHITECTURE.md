@@ -199,18 +199,44 @@ public API.
   TPS with 6 s blocks. The Aura seal (4.6 KB) is in the header and does not
   count against block length.
 
-### 5.4 Planned (M2, step 3)
+### 5.4 Post-quantum finality (M2, step 3)
 
-* GRANDPA with ML-DSA votes. Justification size grows with the number of
-  validators (~4.6 KB per precommit), so aggregation (STARK) is on the
-  roadmap.
-* P2P: Noise handshake extended with a **hybrid X25519 + ML-KEM-768** KEM
-  (X-Wing style combiner). The KEM is abstracted so **HQC** (FIPS 207, code
-  based) can be added when the standard is final. Blockchain data is public,
-  so P2P encryption protects mainly metadata; authentication (peer identity
-  signed with `context::P2P_IDENTITY`) matters more.
+Design and trade-offs: [`docs/design/M2-pq-finality.md`](design/M2-pq-finality.md).
 
-## 6. Vault pallets (M3–M4, planned)
+* **Scheme.** `consensus::finality_vote` is ML-DSA-87 with crypto id `qvfv`
+  and context `FINALITY_VOTE`. `qv_pq_substrate::grandpa` is its `app_crypto!`
+  wrapper for the `gran` key type. Signatures are **deterministic**, because
+  `sc-consensus-grandpa` re-signs stored votes and expects identical bytes.
+* **Vendored `sp-consensus-grandpa` 32.0.0** (`vendor/`, `[patch.crates-io]`):
+  its `AuthorityId`/`AuthoritySignature` are our ML-DSA-87 types, and
+  `sign_message` goes through `Keystore::sign_with`. `sc-consensus-grandpa`,
+  `pallet-grandpa`, warp sync and justifications are unchanged upstream code.
+  `scripts/check-vendor.sh` (in CI) guarantees that only the patched copy is
+  used and that it equals upstream + `vendor/sp-consensus-grandpa.patch`.
+* **Keys.** The same SURI gives the same ML-DSA key for Aura and GRANDPA
+  (e.g. `//Alice`). Roles are still separated by crypto id and context: a
+  seal never verifies as a vote, and the reverse (tested). Keys created with
+  `author_rotateKeys` are random and distinct per role.
+* **Sizes.** A precommit is 7 255 B. A justification for 4 authorities is
+  21.8 KB (measured), about 50 KiB for 10, about 475 KiB for 100. GRANDPA's
+  1 MiB gossip cap limits the validator set to **about 107** (catch-up
+  messages). Raising it is a later change to `sc-consensus-grandpa`.
+
+### 5.5 Planned (M2, rest of step 3)
+
+## 6. Upstream version policy
+
+* **Pinned base:** polkadot-sdk **stable2611**. Parity supports each stable
+  release for one year with monthly patch releases.
+* **Patch releases** (`stable2611-N`): applied with `cargo update` when they
+  carry fixes. `scripts/check-vendor.sh` catches the rare case where one
+  touches `sp-consensus-grandpa`.
+* **Major upgrade:** one planned upgrade per year, before stable2611 leaves
+  support (late 2027). The procedure for the vendored crate is in
+  `vendor/README.md`; most of the work is the usual FRAME/client API churn
+  plus our sp-core trait implementations (`consensus.rs`, `keystore.rs`).
+
+## 7. Vault pallets (M3–M4, planned)
 
 * `pallet-checkpoints`: relayers submit source-chain headers; validators attest
   with dual signatures; Bitcoin first (PoW header chain, hash only), then

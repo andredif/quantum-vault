@@ -71,6 +71,8 @@ hex = "0.4"
 pallet-staking = { version = "51.0.0", default-features = false, optional = true }
 
 [dev-dependencies]
+sp-consensus-grandpa = { workspace = true, default-features = true }
+finality-grandpa = { version = "0.16.3", features = ["derive-codec"] }
 sp-keystore = { workspace = true, default-features = true }
 serde_json = { workspace = true, default-features = true }
 

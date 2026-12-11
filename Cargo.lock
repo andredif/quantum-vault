@@ -8702,6 +8702,7 @@ name = "qv-node"
 version = "0.0.0"
 dependencies = [
  "clap",
+ "finality-grandpa",
  "frame-benchmarking",
  "frame-benchmarking-cli",
  "frame-metadata-hash-extension",
@@ -8733,6 +8734,7 @@ dependencies = [
  "sp-block-builder",
  "sp-blockchain",
  "sp-consensus-aura",
+ "sp-consensus-grandpa",
  "sp-core",
  "sp-genesis-builder",
  "sp-inherents",
@@ -11734,12 +11736,11 @@ dependencies = [
 [[package]]
 name = "sp-consensus-grandpa"
 version = "32.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9e90bfe6992cf5af1124ce661d523891676bb88153efd4a3b1d1a105b897d812"
 dependencies = [
  "finality-grandpa",
  "log",
  "parity-scale-codec",
+ "qv-pq-substrate",
  "scale-info",
  "serde",
  "sp-api",

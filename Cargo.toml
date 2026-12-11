@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
 members = ["crates/pq-crypto", "crates/pq-substrate", "runtime", "node"]
+# Patched upstream crates (see vendor/README.md): used via [patch.crates-io], not members.
+exclude = ["vendor/sp-consensus-grandpa"]
 
 [workspace.package]
 edition = "2024"
@@ -142,3 +144,7 @@ lto = true
 
 [profile.test]
 opt-level = 1
+
+# QUANTUM VAULT: post-quantum GRANDPA keys. See vendor/README.md before upgrading polkadot-sdk.
+[patch.crates-io]
+sp-consensus-grandpa = { path = "vendor/sp-consensus-grandpa" }

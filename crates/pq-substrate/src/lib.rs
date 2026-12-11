@@ -141,8 +141,8 @@ pub mod consensus;
 #[cfg(feature = "std")]
 pub mod keystore;
 
-/// Aura authority keys (ML-DSA-87, `aura` key type).
-pub use consensus::aura;
+/// Aura and GRANDPA authority keys (ML-DSA-87).
+pub use consensus::{aura, grandpa};
 
 /// Well-known **development** accounts. Their secret keys are public: never use them
 /// outside local dev/test chains.

@@ -1,0 +1,64 @@
+diff -ru a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -42,9 +42,16 @@
+ /// Key type for GRANDPA module.
+ pub const KEY_TYPE: sp_core::crypto::KeyTypeId = sp_application_crypto::key_types::GRANDPA;
+ 
++// QUANTUM VAULT PATCH (1/2): GRANDPA authorities use ML-DSA-87 keys
++// (`qv_pq_substrate::consensus::finality_vote`, crypto id `qvfv`, FIPS 204 context
++// `quantum-vault/v1/finality-vote`) instead of ed25519.
++// Upstream:
++//     mod app {
++//         use sp_application_crypto::{app_crypto, ed25519, key_types::GRANDPA};
++//         app_crypto!(ed25519, GRANDPA);
++//     }
+ mod app {
+-	use sp_application_crypto::{app_crypto, ed25519, key_types::GRANDPA};
+-	app_crypto!(ed25519, GRANDPA);
++	pub use qv_pq_substrate::grandpa::*;
+ }
+ 
+ sp_application_crypto::with_pair! {
+@@ -517,12 +524,14 @@
+ 	use sp_application_crypto::AppCrypto;
+ 
+ 	let encoded = localized_payload(round, set_id, &message);
+-	let signature = keystore
+-		.ed25519_sign(AuthorityId::ID, public.as_ref(), &encoded[..])
++	// QUANTUM VAULT PATCH (2/2): sign through the generic keystore entry point, which
++	// `QvKeystore` routes to deterministic ML-DSA-87 with the finality-vote context.
++	// Upstream: `keystore.ed25519_sign(AuthorityId::ID, public.as_ref(), &encoded[..])`.
++	let signature: Vec<u8> = keystore
++		.sign_with(AuthorityId::ID, AuthorityId::CRYPTO_ID, public.as_ref(), &encoded[..])
+ 		.ok()
+-		.flatten()?
+-		.try_into()
+-		.ok()?;
++		.flatten()?;
++	let signature = AuthoritySignature::try_from(signature).ok()?;
+ 
+ 	Some(finality_grandpa::SignedMessage { message, signature, id: public })
+ }
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -50,6 +50,7 @@
+     "sp-core/std",
+     "sp-keystore/std",
+     "sp-runtime/std",
++    "qv-pq-substrate/std",
+ ]
+ 
+ [lib]
+@@ -106,6 +107,11 @@
+ version = "50.0.0"
+ default-features = false
+ 
++# QUANTUM VAULT PATCH: ML-DSA-87 GRANDPA keys.
++[dependencies.qv-pq-substrate]
++path = "../../crates/pq-substrate"
++default-features = false
++
+ [lints.clippy.all]
+ level = "allow"
+ priority = 0

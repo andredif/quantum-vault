@@ -306,6 +306,13 @@ mod tests {
 		let authority: qv_pq_substrate::aura::Public =
 			serde_json::from_value(preset["aura"]["authorities"][0].clone()).unwrap();
 		assert_eq!(authority, pair.public());
+
+		// GRANDPA authority: ML-DSA-87 too, derived from the same SURI.
+		let grandpa = qv_pq_substrate::grandpa::Pair::from_string("//Alice", None).unwrap();
+		let (gran, weight): (sp_consensus_grandpa::AuthorityId, u64) =
+			serde_json::from_value(preset["grandpa"]["authorities"][0].clone()).unwrap();
+		assert_eq!(gran, grandpa.public());
+		assert_eq!(weight, 1);
 	}
 
 	/// Aura block production with ML-DSA-87 keys, end to end on the client side:
@@ -371,6 +378,113 @@ mod tests {
 		// The seal really is an ML-DSA-87 signature.
 		let sealed = header.digest().logs().last().unwrap().encode();
 		assert!(sealed.len() > qv_pq_substrate::consensus::SIGNATURE_LEN);
+	}
+
+	/// GRANDPA with ML-DSA-87 votes: signing through the PQ keystore (the patched
+	/// `sp_consensus_grandpa::sign_message`), vote verification, and a full
+	/// justification verified by `sc-consensus-grandpa`.
+	#[test]
+	fn grandpa_votes_and_justifications_use_ml_dsa() {
+		use finality_grandpa::{Message, Precommit, SignedPrecommit};
+		use qv_pq_substrate::{grandpa, keystore::QvKeystore};
+		use qv_runtime::opaque::Block;
+		use sc_consensus_grandpa::GrandpaJustification;
+		use sp_consensus_grandpa::{
+			check_message_signature, sign_message, AuthorityId, AuthorityList, SignatureResult,
+		};
+		use sp_core::crypto::{key_types::GRANDPA, Pair as _};
+		use sp_keystore::Keystore;
+		use sp_runtime::traits::Header as _;
+
+		// The vendored crate really uses our ML-DSA-87 type.
+		assert_eq!(
+			std::any::TypeId::of::<AuthorityId>(),
+			std::any::TypeId::of::<grandpa::Public>()
+		);
+
+		let names = ["//Alice", "//Bob", "//Charlie", "//Dave"];
+		let keystore: sp_keystore::KeystorePtr = std::sync::Arc::new(
+			QvKeystore::open(std::sync::Arc::new(sp_keystore::testing::MemoryKeystore::new()), None)
+				.unwrap(),
+		);
+		let ids: Vec<AuthorityId> = names
+			.iter()
+			.map(|s| {
+				let id = grandpa::Pair::from_string(s, None).unwrap().public();
+				keystore.insert(GRANDPA, s, id.as_ref()).unwrap();
+				id
+			})
+			.collect();
+		let authorities: AuthorityList = ids.iter().cloned().map(|id| (id, 1)).collect();
+
+		let header = qv_runtime::Header::new(
+			1,
+			Default::default(),
+			Default::default(),
+			Default::default(),
+			Default::default(),
+		);
+		let (hash, number) = (header.hash(), 1u32);
+		let (round, set_id) = (1u64, 0u64);
+		let precommit = || Message::Precommit(Precommit::new(hash, number));
+
+		// Votes: signed by the keystore, deterministic, bound to round and set.
+		let signed = sign_message(keystore.clone(), precommit(), ids[0].clone(), round, set_id).unwrap();
+		let again = sign_message(keystore.clone(), precommit(), ids[0].clone(), round, set_id).unwrap();
+		assert_eq!(signed.signature, again.signature, "GRANDPA re-signs stored votes");
+		assert!(matches!(
+			check_message_signature(&signed.message, &signed.id, &signed.signature, round, set_id),
+			SignatureResult::Valid
+		));
+		assert!(matches!(
+			check_message_signature(&signed.message, &signed.id, &signed.signature, round + 1, set_id),
+			SignatureResult::Invalid
+		));
+		assert!(matches!(
+			check_message_signature(&signed.message, &signed.id, &signed.signature, round, set_id + 1),
+			SignatureResult::OutdatedSet
+		));
+
+		// Justification with the 2/3+1 threshold (3 of 4).
+		let precommits = |n: usize| -> Vec<SignedPrecommit<_, _, _, _>> {
+			ids.iter()
+				.take(n)
+				.map(|id| {
+					let s = sign_message(keystore.clone(), precommit(), id.clone(), round, set_id).unwrap();
+					SignedPrecommit {
+						precommit: Precommit::new(hash, number),
+						signature: s.signature,
+						id: id.clone(),
+					}
+				})
+				.collect()
+		};
+		let justification = |precommits| -> GrandpaJustification<Block> {
+			sp_consensus_grandpa::GrandpaJustification {
+				round,
+				commit: finality_grandpa::Commit { target_hash: hash, target_number: number, precommits },
+				votes_ancestries: vec![],
+			}
+			.into()
+		};
+
+		let ok = justification(precommits(3));
+		ok.verify(set_id, &authorities).expect("3-of-4 ML-DSA justification verifies");
+		let size = ok.encode().len();
+		println!("GRANDPA justification, 4 authorities (3 precommits): {size} bytes");
+		assert!((21_000..23_000).contains(&size), "{size}");
+
+		// Below threshold: rejected.
+		assert!(justification(precommits(2)).verify(set_id, &authorities).is_err());
+		// Wrong set id: rejected.
+		assert!(justification(precommits(3)).verify(set_id + 1, &authorities).is_err());
+		// One precommit carrying an Aura *block seal* from the same key: rejected.
+		let mut forged = precommits(3);
+		let seal = qv_pq_substrate::aura::Pair::from_string(names[2], None)
+			.unwrap()
+			.sign(&sp_consensus_grandpa::localized_payload(round, set_id, &precommit()));
+		forged[2].signature = grandpa::Signature::try_from(AsRef::<[u8]>::as_ref(&seal)).unwrap();
+		assert!(justification(forged).verify(set_id, &authorities).is_err());
 	}
 
 	#[test]

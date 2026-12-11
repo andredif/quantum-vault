@@ -45,6 +45,8 @@ jobs:
           components: rust-src
           targets: wasm32-unknown-unknown, wasm32v1-none
       - uses: Swatinem/rust-cache@v2
+      - name: Vendored crates are in use and unmodified beyond our patch
+        run: cargo fetch && scripts/check-vendor.sh
       - name: Runtime end-to-end tests (native)
         run: SKIP_WASM_BUILD=1 cargo test -p qv-runtime -p qv-node
       - name: Node build with Wasm runtime

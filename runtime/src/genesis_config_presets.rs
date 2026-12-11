@@ -21,6 +21,7 @@ use frame_support::build_struct_json_patch;
 use serde_json::Value;
 use qv_pq_substrate::aura::{Pair as AuraPair, Public as AuraId};
 use sp_core::crypto::Pair as _;
+use qv_pq_substrate::grandpa::Pair as GrandpaPair;
 use sp_consensus_grandpa::AuthorityId as GrandpaId;
 use sp_genesis_builder::{self, PresetId};
 use qv_pq_substrate::dev;
@@ -31,12 +32,19 @@ fn dev_aura(suri: &str) -> AuraId {
 	AuraPair::from_string(suri, None).expect("static dev SURI is valid; qed").public()
 }
 
+/// ML-DSA-87 GRANDPA key of a development validator (same SURI semantics as `dev_aura`).
+/// `sp_consensus_grandpa` is vendored (vendor/README.md): its `AuthorityId` is
+/// `qv_pq_substrate::grandpa::Public`. (`sp_consensus_grandpa::AuthorityPair` only exists
+/// with `full_crypto`, which the Wasm runtime does not have, hence the direct import.)
+fn dev_grandpa(suri: &str) -> GrandpaId {
+	GrandpaPair::from_string(suri, None).expect("static dev SURI is valid; qed").public()
+}
+
 /// Endowed accounts: the post-quantum development accounts derived from the
 /// dev phrase at `//Alice`, `//Bob`, ..., each as ML-DSA-65 (default) and
 /// ML-DSA-87 (worst case, used by `benchmark overhead`).
 ///
-/// Aura keys are ML-DSA-87 (see `dev_aura`); GRANDPA keys are still the
-/// classical ed25519 keyring keys until post-quantum finality lands (M2).
+/// Consensus keys (Aura and GRANDPA) are ML-DSA-87, see `dev_aura` / `dev_grandpa`.
 fn dev_accounts() -> Vec<AccountId> {
 	dev::endowed_accounts()
 }
@@ -70,7 +78,7 @@ pub fn development_config_genesis() -> Value {
 	testnet_genesis(
 		vec![(
 			dev_aura("//Alice"),
-			sp_keyring::Ed25519Keyring::Alice.public().into(),
+			dev_grandpa("//Alice"),
 		)],
 		dev_accounts(),
 		dev::account("Alice"),
@@ -83,11 +91,11 @@ pub fn local_config_genesis() -> Value {
 		vec![
 			(
 				dev_aura("//Alice"),
-				sp_keyring::Ed25519Keyring::Alice.public().into(),
+				dev_grandpa("//Alice"),
 			),
 			(
 				dev_aura("//Bob"),
-				sp_keyring::Ed25519Keyring::Bob.public().into(),
+				dev_grandpa("//Bob"),
 			),
 		],
 		dev_accounts(),

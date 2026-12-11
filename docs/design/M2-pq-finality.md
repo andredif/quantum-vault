@@ -1,6 +1,6 @@
 # Design: post-quantum finality (GRANDPA with ML-DSA votes)
 
-Status: **proposal**, M2 step 3. Author: Claude, for review by Andrea Di Franco. Date: 2026-12-11.
+Status: **accepted and implemented** (option A, ML-DSA-87), M2 step 3. Proposed 2026-12-11 by Claude; decisions by Andrea Di Franco on 2026-12-11.
 
 ## 1. Goal and threat
 

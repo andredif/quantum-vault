@@ -71,7 +71,12 @@ Step 2: fees and weights ✅
 
 Step 3: finality and networking (design: [`docs/design/M2-pq-finality.md`](design/M2-pq-finality.md))
 
-- [ ] GRANDPA with ML-DSA votes (new scheme `finality_vote`, context `FINALITY_VOTE`); justification size budget
+- [x] GRANDPA with ML-DSA-87 votes: `finality_vote` scheme (`qvfv`, `FINALITY_VOTE`), `grandpa` app crypto,
+      vendored `sp-consensus-grandpa` 32.0.0 + guard script; ML-DSA GRANDPA dev authorities
+- [x] Tests: deterministic votes, seal/vote separation, `sign_message` → `check_message_signature`
+      (valid / wrong round / outdated set), 3-of-4 justification verified by `sc-consensus-grandpa`
+      (21.8 KB), below-threshold / wrong-set / seal-as-vote rejected, genesis authorities
+- [ ] Dev chain finalises with ML-DSA votes; two-validator `local` chain finalises over gossip
 - [ ] Hybrid X25519 + ML-KEM-768 handshake; peer identity signed with ML-DSA
 - [ ] KEM abstraction with an HQC slot (enable after FIPS 207 is final)
 - [ ] 4-node local testnet in Docker

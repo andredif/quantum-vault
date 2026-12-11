@@ -272,14 +272,34 @@ consensus_crypto!(
     qv_pq_crypto::context::BLOCK_SEAL
 );
 
+consensus_crypto!(
+    /// ML-DSA-87 finality-vote keys (`context::FINALITY_VOTE`), used by GRANDPA.
+    ///
+    /// Signatures **must** stay deterministic: `sc-consensus-grandpa` stores its own
+    /// votes unsigned and re-signs them when re-broadcasting, expecting identical bytes.
+    finality_vote,
+    *b"qvfv",
+    qv_pq_crypto::context::FINALITY_VOTE
+);
+
 /// Aura authority keys: [`block_seal`] under the `aura` key type.
 pub mod aura {
     use super::block_seal;
     sp_application_crypto::app_crypto!(block_seal, sp_core::crypto::key_types::AURA);
 }
 
+/// GRANDPA authority keys: [`finality_vote`] under the `gran` key type.
+/// The vendored `sp-consensus-grandpa` re-exports these as `AuthorityId` / `AuthoritySignature`.
+pub mod grandpa {
+    use super::finality_vote;
+    sp_application_crypto::app_crypto!(finality_vote, sp_core::crypto::key_types::GRANDPA);
+}
+
 /// All consensus crypto ids handled by the Quantum Vault keystore, with their contexts.
-pub const SCHEMES: &[(CryptoTypeId, &[u8])] = &[(block_seal::CRYPTO_ID, block_seal::CONTEXT)];
+pub const SCHEMES: &[(CryptoTypeId, &[u8])] = &[
+    (block_seal::CRYPTO_ID, block_seal::CONTEXT),
+    (finality_vote::CRYPTO_ID, finality_vote::CONTEXT),
+];
 
 #[cfg(all(test, feature = "std"))]
 mod tests {
@@ -348,6 +368,41 @@ mod tests {
             serde_json::from_str::<aura::Public>(&json).unwrap(),
             p.public()
         );
+    }
+
+    #[test]
+    fn schemes_have_distinct_ids_and_contexts() {
+        assert_ne!(block_seal::CRYPTO_ID, finality_vote::CRYPTO_ID);
+        assert_ne!(block_seal::CONTEXT, finality_vote::CONTEXT);
+        assert_eq!(SCHEMES.len(), 2);
+    }
+
+    #[test]
+    fn a_block_seal_is_not_a_finality_vote() {
+        // Same SURI, same ML-DSA key: the context alone must keep the roles apart.
+        let seal = block_seal::Pair::from_string("//Alice", None).unwrap();
+        let vote = finality_vote::Pair::from_string("//Alice", None).unwrap();
+        assert_eq!(seal.public().0, vote.public().0);
+        let s = seal.sign(b"payload");
+        assert!(!finality_vote::Pair::verify(
+            &finality_vote::Signature(s.0),
+            b"payload",
+            &vote.public()
+        ));
+        let v = vote.sign(b"payload");
+        assert!(!block_seal::Pair::verify(
+            &block_seal::Signature(v.0),
+            b"payload",
+            &seal.public()
+        ));
+        assert!(finality_vote::Pair::verify(&v, b"payload", &vote.public()));
+    }
+
+    #[test]
+    fn finality_votes_are_deterministic() {
+        // Required by sc-consensus-grandpa (re-signs stored votes on re-broadcast).
+        let p = grandpa::Pair::from_string("//Alice", None).unwrap();
+        assert_eq!(p.sign(b"vote"), p.sign(b"vote"));
     }
 
     #[test]

@@ -23,7 +23,16 @@ Plan: [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Status
 
-**M2 step 2: fees and weights**: code complete, hardware calibration pending
+**M2 step 3: post-quantum finality**: code complete, local run pending
+
+* GRANDPA votes and justifications are **ML-DSA-87** (deterministic, context
+  `FINALITY_VOTE`). A 4-authority justification is 21.8 KB.
+* One upstream crate is patched (`vendor/sp-consensus-grandpa`, about 15
+  lines), guarded by `scripts/check-vendor.sh`.
+* Block production *and* finality are now post-quantum; the P2P handshake is
+  next.
+
+**M2 step 2: fees and weights** ✅ (weights measured: 846 µs per extrinsic)
 
 * Base extrinsic weight accounts for ML-DSA verification (375 µs, vs
   Substrate's sr25519-based 108 µs).
@@ -93,7 +102,8 @@ crates/pq-crypto/      post-quantum signatures, derivation, account ids (M0)
 crates/pq-substrate/   Substrate glue: QvSignature, host function, dev accounts (M1)
 runtime/               FRAME runtime with PQ transaction signatures (M1)
 node/                  node binary, pq-account / pq-transfer commands (M1)
-scripts/               pq-transfer.sh
+scripts/               pq-transfer.sh, benchmark-overhead.sh, check-vendor.sh
+vendor/                patched upstream crate (sp-consensus-grandpa) + patch + README
 docs/                  architecture, roadmap, dev-chain guide
 tools/                 independent reference implementations
 ci/                    GitHub Actions workflow (move to .github/workflows/)
