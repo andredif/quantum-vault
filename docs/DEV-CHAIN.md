@@ -50,8 +50,13 @@ matching key into the node's keystore automatically, under
 ./target/release/qv-node --chain local --alice --tmp --port 30333 --rpc-port 9944 \
   --node-key 0000000000000000000000000000000000000000000000000000000000000001
 ./target/release/qv-node --chain local --bob --tmp --port 30334 --rpc-port 9945 \
+  --node-key 0000000000000000000000000000000000000000000000000000000000000002 \
   --bootnodes /ip4/127.0.0.1/tcp/30333/p2p/12D3KooWEyoppNCUx8Yx66oV9fJnriXwCcXwDDUA2kj6vnc6iDEp
 ```
+
+A validator refuses to start without a persistent network key
+(`NetworkKeyNotFound`), so both nodes get a fixed `--node-key` (dev only:
+these keys are public).
 
 The two nodes alternate slots: each seals only its own blocks with its
 ML-DSA-87 key and verifies the other's seals on import. With two GRANDPA
