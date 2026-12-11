@@ -55,7 +55,7 @@ Step 1: keystore + Aura ✅
 - [x] Dev chain produces ML-DSA-sealed blocks on a developer machine (`--dev`), confirmed 2026-12-10
 - [ ] Two-validator `local` chain (`--alice` / `--bob`) cross-verifying seals
 
-Step 2: fees and weights (code complete, calibration run pending)
+Step 2: fees and weights ✅
 
 - [x] `verify_cost` example: `QvSignature::verify` costs 181 µs (ML-DSA-65) / 269 µs (ML-DSA-87)
       vs 37 µs for sr25519 on the 2-core cloud VM
@@ -66,9 +66,10 @@ Step 2: fees and weights (code complete, calibration run pending)
 - [x] Capacity: 735 PQ transfers per block (length-bound; 1 436 by weight) ≈ 122 TPS
 - [x] `benchmark overhead` signs with ML-DSA-87 (worst case); ML-DSA-87 dev accounts endowed
 - [x] Chain specs use protocol id `qv` instead of Substrate's default `sup`
-- [ ] Run `scripts/benchmark-overhead.sh` on reference hardware and commit the measured weights
+- [x] Run `scripts/benchmark-overhead.sh` and commit the measured weights (developer laptop VM, 2026-12-11:
+      846 µs per extrinsic, 2.55 ms per block; re-run on the validator reference machine before mainnet)
 
-Step 3: finality and networking
+Step 3: finality and networking (design: [`docs/design/M2-pq-finality.md`](design/M2-pq-finality.md))
 
 - [ ] GRANDPA with ML-DSA votes (new scheme `finality_vote`, context `FINALITY_VOTE`); justification size budget
 - [ ] Hybrid X25519 + ML-KEM-768 handshake; peer identity signed with ML-DSA
