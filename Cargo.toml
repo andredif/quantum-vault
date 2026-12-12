@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/pq-crypto", "crates/pq-substrate", "runtime", "node"]
+members = ["crates/pq-crypto", "crates/pq-substrate", "crates/pq-p2p", "runtime", "node"]
 # Patched upstream crates (see vendor/README.md): used via [patch.crates-io], not members.
 exclude = ["vendor/sp-consensus-grandpa"]
 
@@ -63,6 +63,7 @@ bip39 = { version = "3.0", default-features = false, features = ["alloc", "zeroi
 # Quantum Vault crates
 qv-pq-crypto = { path = "crates/pq-crypto", default-features = false }
 qv-pq-substrate = { path = "crates/pq-substrate", default-features = false }
+qv-pq-p2p = { path = "crates/pq-p2p" }
 qv-runtime = { path = "runtime", default-features = false }
 
 # polkadot-sdk stable2611 (versions taken from paritytech/polkadot-sdk-solochain-template@620fd94)

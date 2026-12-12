@@ -100,6 +100,7 @@ scripts/pq-transfer.sh //Alice //Bob 10
 crates/pq-crypto/      post-quantum signatures, derivation, account ids (M0)
   tests/vectors/       NIST ACVP subsets (see each file's `source`)
 crates/pq-substrate/   Substrate glue: QvSignature, host function, dev accounts (M1)
+crates/pq-p2p/         P2P: composite KEM ML-KEM-768 + HQC-3, ML-DSA node identity (M2)
 runtime/               FRAME runtime with PQ transaction signatures (M1)
 node/                  node binary, pq-account / pq-transfer commands (M1)
 scripts/               pq-transfer.sh, benchmark-overhead.sh, check-vendor.sh

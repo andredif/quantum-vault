@@ -1,4 +1,7 @@
-//! Labelled SHAKE256 key derivation (internal).
+//! Labelled SHAKE256 key derivation.
+//!
+//! Public so that other Quantum Vault crates (e.g. the P2P KEM combiner)
+//! derive keys with the same domain-separated construction.
 //!
 //! `kdf(label, parts)` = SHAKE256( len(label) ‖ label ‖ Σ len(part) ‖ part ).
 //! Every input is length-prefixed (u32 little-endian), so different
@@ -22,7 +25,7 @@ fn absorb(h: &mut Shake256, data: &[u8]) {
 }
 
 /// Fill `out` with SHAKE256 output over the labelled, length-prefixed inputs.
-pub(crate) fn kdf_into(label: &[u8], parts: &[&[u8]], out: &mut [u8]) {
+pub fn kdf_into(label: &[u8], parts: &[&[u8]], out: &mut [u8]) {
     let mut h = Shake256::default();
     absorb(&mut h, label);
     for p in parts {
@@ -32,7 +35,7 @@ pub(crate) fn kdf_into(label: &[u8], parts: &[&[u8]], out: &mut [u8]) {
 }
 
 /// 32-byte output, zeroized on drop.
-pub(crate) fn kdf32(label: &[u8], parts: &[&[u8]]) -> Zeroizing<[u8; 32]> {
+pub fn kdf32(label: &[u8], parts: &[&[u8]]) -> Zeroizing<[u8; 32]> {
     let mut out = Zeroizing::new([0u8; 32]);
     kdf_into(label, parts, out.as_mut());
     out

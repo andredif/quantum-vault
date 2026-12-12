@@ -76,9 +76,16 @@ Step 3: finality and networking (design: [`docs/design/M2-pq-finality.md`](desig
 - [x] Tests: deterministic votes, seal/vote separation, `sign_message` → `check_message_signature`
       (valid / wrong round / outdated set), 3-of-4 justification verified by `sc-consensus-grandpa`
       (21.8 KB), below-threshold / wrong-set / seal-as-vote rejected, genesis authorities
-- [ ] Dev chain finalises with ML-DSA votes; two-validator `local` chain finalises over gossip
-- [ ] Hybrid X25519 + ML-KEM-768 handshake; peer identity signed with ML-DSA
-- [ ] KEM abstraction with an HQC slot (enable after FIPS 207 is final)
+- [x] Dev chain finalises with ML-DSA votes; two-validator `local` chain finalises over gossip (2026-12-11)
+
+Step 4: post-quantum P2P (design: [`docs/design/M2-pq-p2p.md`](design/M2-pq-p2p.md))
+
+- [x] Spike: Noise `XXhfs` + composite KEM in snow; HQC library choice (`hqc-kem`); sizes and timings
+- [x] `crates/pq-p2p`: composite KEM ML-KEM-768 + HQC-3 with combiner, ML-DSA-87 identity frames
+      bound to the final handshake hash, `Qm…` PeerIds; 17 tests incl. replay/reflection and a wire KAT
+- [ ] Vendor snow + litep2p: `XXhfs` handshake, identity frames, Ed25519 peers rejected, WebRTC off
+- [ ] Vendor sc-network: ML-DSA node key, `p2p-peer-id` tool, two-node live test
+- [ ] HQC: freeze when FIPS 207 is final (bump `qv-p2p/1` if parameters change)
 - [ ] 4-node local testnet in Docker
 
 ## M3 — Checkpoints

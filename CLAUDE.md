@@ -11,6 +11,7 @@ unchecked roadmap item is the default next task. Running the node:
 ```bash
 SKIP_WASM_BUILD=1 cargo test                 # everything, runtime e2e included
 cargo test -p qv-pq-crypto -p qv-pq-substrate  # fast loop for crypto work (~30 s)
+cargo test --release -p qv-pq-p2p             # P2P KEM + identity (release: HQC is slow in debug)
 SKIP_WASM_BUILD=1 cargo test -p qv-runtime --test pq_transfer
 cargo clippy -p qv-pq-crypto --all-targets -- -D warnings   # must be clean
 cargo fmt --check -p qv-pq-crypto -p qv-pq-substrate        # runtime/node keep upstream tab style
@@ -74,6 +75,8 @@ python3 tools/derive_reference.py "<mnemonic>" "<passphrase>" "//path" 0x01
 ```
 crates/pq-substrate/src/lib.rs   QvSignature, QvSigner, host::qv_crypto, dev accounts
 crates/pq-substrate/src/consensus.rs   ML-DSA-87 consensus crypto (block_seal, finality_vote) + aura/grandpa app crypto
+crates/pq-p2p/src/kem.rs         composite KEM ML-KEM-768 + HQC-3 (QvKem768h) + combiner, wire KAT
+crates/pq-p2p/src/identity.rs    ML-DSA-87 node identity, PeerId, post-handshake identity frame
 vendor/sp-consensus-grandpa/     patched upstream crate (ML-DSA GRANDPA keys); vendor/README.md
 crates/pq-substrate/src/keystore.rs    QvKeystore (LocalKeystore wrapper for ML-DSA keys)
 runtime/src/lib.rs               Signature = QvSignature
@@ -88,7 +91,7 @@ node/src/pq_tools.rs             pq-account / pq-transfer / pq-consensus-key + A
 crates/pq-crypto/src/
   algorithm.rs   ids and sizes
   context.rs     FIPS 204/205 ctx strings
-  kdf.rs         labelled SHAKE256 (internal)
+  kdf.rs         labelled SHAKE256 (public: also used by the P2P KEM combiner)
   keys.rs        PublicKey / Signature / Keypair / verify
   derive.rs      SecretRoot: mnemonic, hard paths, per-algorithm seeds
   dual.rs        ML-DSA + SLH-DSA dual signatures

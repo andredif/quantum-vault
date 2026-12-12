@@ -35,7 +35,7 @@ pub mod context;
 pub mod derive;
 pub mod dual;
 pub mod error;
-mod kdf;
+pub mod kdf;
 pub mod keys;
 
 pub use account::{AccountId, account_id};

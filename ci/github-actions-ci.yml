@@ -23,6 +23,9 @@ jobs:
       - run: cargo fmt --check -p qv-pq-crypto -p qv-pq-substrate
       - run: cargo clippy -p qv-pq-crypto -p qv-pq-substrate --all-targets -- -D warnings
       - run: cargo test -p qv-pq-crypto -p qv-pq-substrate
+      - run: cargo fmt --check -p qv-pq-p2p
+      - run: cargo clippy -p qv-pq-p2p --all-targets -- -D warnings
+      - run: cargo test --release -p qv-pq-p2p
       - name: no_std / wasm32 build (runtime compatibility)
         run: |
           cargo build -p qv-pq-crypto --no-default-features --target wasm32-unknown-unknown

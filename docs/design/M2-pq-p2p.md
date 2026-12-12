@@ -126,9 +126,10 @@ key and ciphertext, both static keys), with a role label against
 reflection:
 
 ```
-identity_X = protobuf(PublicKey{MlDsa87, pk_X})
-          || ML-DSA-87.Sign(sk_X, msg = role_X || h_final, ctx = P2P_IDENTITY)
-role_X ∈ { "initiator", "responder" }
+identity_X = 0x01 (frame version)
+          || protobuf(PublicKey{MlDsa87, pk_X})          (5 + 2592 bytes)
+          || ML-DSA-87.Sign(sk_X, msg = role_X || h_final, ctx = P2P_IDENTITY)   (4627 bytes)
+role_X ∈ { "initiator", "responder" }                    total 7225 bytes
 ```
 
 The Noise payloads of messages 2 and 3 carry only the `extensions`
@@ -197,7 +198,7 @@ size difference does not matter.
 
 | Primitive | Crate | Why |
 |---|---|---|
-| ML-KEM-768 | RustCrypto `ml-kem` 0.3.7 | pure Rust, same family as `ml-dsa`; seed-based keys, deterministic encapsulation API |
+| ML-KEM-768 | RustCrypto `ml-kem` 0.3.5 (pinned) | pure Rust, same family as `ml-dsa`; seed-based keys, deterministic encapsulation API. 0.3.6+ would pull module-lattice 0.2.5+, which also moves the ML-DSA backend compiled into the runtime, so it is bumped together with `ml-dsa` |
 | HQC-3 | RustCrypto `hqc-kem` 0.1.0-rc.2 | pure Rust; tracks the official HQC reference after v5.0.0 (Feb 2026 sampling update); official KATs for all three levels pass (`cargo test --test kat`: 6/6); ships constant-time check tests |
 | ML-DSA-87 | `qv-pq-crypto` | already in place (hedged signing) |
 | X25519 | `x25519-dalek` (already used by litep2p) | unchanged |
@@ -252,7 +253,7 @@ most often; `check-vendor.sh` catches drift.
 ## 10. Plan
 
 1. ~~Spike~~ — done, §12.
-2. `crates/pq-p2p`: composite KEM + combiner + ML-DSA identity helpers + tests.
+2. ~~`crates/pq-p2p`~~ — done (`qv-pq-p2p` 0.1.0, 17 tests).
 3. Vendor snow and litep2p, apply patches, handshake tests.
 4. Vendor sc-network, node key, CLI tool, docs, `check-vendor.sh` for
    all three crates.
