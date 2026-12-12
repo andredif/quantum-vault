@@ -383,6 +383,49 @@ mod tests {
 		assert_eq!(weight, 1);
 	}
 
+	/// The Docker testnet preset: four ML-DSA-87 validators matching `--alice` … `--dave`.
+	#[test]
+	fn four_validator_preset_matches_dev_keys() {
+		use sp_core::crypto::Pair as _;
+		let preset: serde_json::Value = serde_json::from_slice(
+			&qv_runtime::genesis_config_presets::get_preset(
+				&qv_runtime::genesis_config_presets::LOCAL_TESTNET_4_RUNTIME_PRESET.into(),
+			)
+			.expect("local_testnet_4 preset"),
+		)
+		.unwrap();
+		let names = ["//Alice", "//Bob", "//Charlie", "//Dave"];
+		assert_eq!(preset["aura"]["authorities"].as_array().unwrap().len(), 4);
+		assert_eq!(preset["grandpa"]["authorities"].as_array().unwrap().len(), 4);
+		for (i, suri) in names.iter().enumerate() {
+			let aura: qv_pq_substrate::aura::Public =
+				serde_json::from_value(preset["aura"]["authorities"][i].clone()).unwrap();
+			assert_eq!(aura, qv_pq_substrate::aura::Pair::from_string(suri, None).unwrap().public());
+			let (gran, weight): (sp_consensus_grandpa::AuthorityId, u64) =
+				serde_json::from_value(preset["grandpa"]["authorities"][i].clone()).unwrap();
+			assert_eq!(
+				gran,
+				qv_pq_substrate::grandpa::Pair::from_string(suri, None).unwrap().public()
+			);
+			assert_eq!(weight, 1);
+		}
+		assert!(qv_runtime::genesis_config_presets::preset_names()
+			.contains(&qv_runtime::genesis_config_presets::LOCAL_TESTNET_4_RUNTIME_PRESET.into()));
+
+		// Node keys 0x..01 … 0x..04 used by docker/docker-compose.yml.
+		let expected = [
+			"QmagHpu3sArG47y8397JRZdiiXQpMiiTHaeThqMEYqSsrV",
+			"QmYT5jt8Ui8iL7toaWAEdwnh4QdEC1UCoqGxxEixwqAydq",
+			"QmRT38DLxDtxbHQoFHoyWh2xHuZVMVguPfVMDxYqCGQfQD",
+			"QmYAkgXqeEaCJ4xXXqRq6dWFBzEpXPaKPtx8M6b6Nrmowk",
+		];
+		for (n, peer) in expected.iter().enumerate() {
+			let mut key = [0u8; 32];
+			key[31] = n as u8 + 1;
+			assert_eq!(p2p_peer_id(&key), *peer);
+		}
+	}
+
 	/// Aura block production with ML-DSA-87 keys, end to end on the client side:
 	/// slot claiming via the PQ keystore, sealing, and seal verification by the
 	/// import queue's checker.

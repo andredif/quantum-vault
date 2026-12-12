@@ -1,0 +1,89 @@
+# Four-validator Docker testnet
+
+Four Quantum Vault validators (Alice, Bob, Charlie, Dave) on one machine, each in
+its own container, on the `local4` chain spec. Everything that is post-quantum on
+a real network is post-quantum here:
+
+| layer | what runs |
+|---|---|
+| block production | Aura, blocks sealed with ML-DSA-87 (`--alice` … `--dave` keys) |
+| finality | GRANDPA, votes and justifications signed with ML-DSA-87; **3 of 4** votes needed |
+| P2P | Noise `XXhfs` (X25519 + ML-KEM-768 + HQC-3), ML-DSA-87 node identities (`Qm…` PeerIds) |
+| transactions | ML-DSA-65 / ML-DSA-87 signatures (`qv-node pq-transfer`) |
+
+## Requirements
+
+Docker with the Compose plugin, the usual Rust build environment for `qv-node`
+(`docs/DEV-CHAIN.md`), `curl` and `python3` for `scripts/testnet.sh`. About 2 GB of
+RAM for the four nodes.
+
+The image copies the binary built on the host (`target/release/qv-node`) into an
+Ubuntu 24.04 base, so build on a glibc-compatible Linux (Ubuntu 24.04 or newer).
+
+## Usage
+
+```bash
+scripts/testnet.sh build     # cargo build --release -p qv-node, then the image quantum-vault-node:local
+scripts/testnet.sh up        # start the four validators
+scripts/testnet.sh status    # best / finalised block and peers per node
+scripts/testnet.sh logs bob  # follow one node's logs (no name: all nodes)
+scripts/testnet.sh fault     # fault-tolerance test, below
+scripts/testnet.sh down      # stop; `down -v` also deletes the chain data
+```
+
+A healthy network shows every node with **3 peers** and the finalised block a
+couple of blocks behind the best block:
+
+```
+node     state        best  finalized  peers
+alice    running        42         40      3
+bob      running        42         40      3
+charlie  running        42         40      3
+dave     running        42         40      3
+```
+
+RPC endpoints on the host (safe methods only): `127.0.0.1:9944` (alice), `9945`
+(bob), `9946` (charlie), `9947` (dave). Polkadot.js Apps can connect to
+`ws://127.0.0.1:9944`. Prometheus metrics of alice: `127.0.0.1:9615`.
+
+Sending a post-quantum transfer works as on the dev chain (`docs/DEV-CHAIN.md`),
+through any node's RPC port, e.g. via charlie:
+
+```bash
+RPC=http://127.0.0.1:9946 scripts/pq-transfer.sh //Alice //Bob 10
+```
+
+## Fault-tolerance test
+
+`scripts/testnet.sh fault` checks GRANDPA's safety/liveness threshold with
+post-quantum votes:
+
+1. waits for finalised block #3 on all nodes;
+2. stops **dave**: 3 of 4 validators are left (3 > 2/3 × 4), finality must keep
+   advancing;
+3. stops **charlie** too: 2 of 4 cannot form a 2/3 majority, blocks are still
+   produced (Alice's and Bob's Aura slots) but finality must **stall**;
+4. restarts charlie and dave: they catch up and finality must resume.
+
+It ends with `PASS` or with the step that failed.
+
+## Network identities
+
+| node | node key (dev only, public) | PeerId |
+|---|---|---|
+| alice | `0x…01` | `QmagHpu3sArG47y8397JRZdiiXQpMiiTHaeThqMEYqSsrV` |
+| bob | `0x…02` | `QmYT5jt8Ui8iL7toaWAEdwnh4QdEC1UCoqGxxEixwqAydq` |
+| charlie | `0x…03` | `QmRT38DLxDtxbHQoFHoyWh2xHuZVMVguPfVMDxYqCGQfQD` |
+| dave | `0x…04` | `QmYAkgXqeEaCJ4xXXqRq6dWFBzEpXPaKPtx8M6b6Nrmowk` |
+
+Alice and Bob are the bootnodes (`/dns4/alice/tcp/30333/p2p/…`). Check a PeerId with
+`qv-node p2p-peer-id --node-key <hex>`. These node keys and the `--alice` …
+`--dave` consensus keys are public development keys: never use them outside this
+local testnet.
+
+## Files
+
+- `docker/Dockerfile`: runtime image (host-built binary, non-root user, RPC healthcheck).
+- `docker/Dockerfile.dockerignore`: only `target/release/qv-node` enters the build context.
+- `docker/docker-compose.yml`: the four validators, one volume each.
+- `scripts/testnet.sh`: build / up / status / fault / logs / down.

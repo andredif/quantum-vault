@@ -77,6 +77,13 @@ ML-DSA-87 key and verifies the other's seals on import. With two GRANDPA
 authorities, finality needs **both** votes, so `finalized #N` advances only if
 the ML-DSA votes travel over the network and verify on the other side.
 
+### Four validators in Docker
+
+`scripts/testnet.sh build && scripts/testnet.sh up` starts Alice, Bob, Charlie and
+Dave on the `local4` chain spec; `scripts/testnet.sh fault` checks that finality
+survives one validator down and stalls safely with two. See
+[`docker/README.md`](../docker/README.md).
+
 ### Consensus keys for other validators
 
 ```bash

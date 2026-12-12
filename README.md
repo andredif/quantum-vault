@@ -23,14 +23,28 @@ Plan: [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Status
 
-**M2 step 3: post-quantum finality**: code complete, local run pending
+**M2 step 5: four-validator Docker testnet**: ready (`docker/README.md`), fault test to run
+
+* `scripts/testnet.sh up` starts Alice, Bob, Charlie and Dave (`local4`);
+  `scripts/testnet.sh fault` checks finality with 3/4 validators and a safe
+  stall with 2/4.
+
+**M2 step 4: post-quantum P2P** ✅ (two validators verified live)
+
+* Every connection runs Noise `XXhfs`: X25519 + ML-KEM-768 + HQC-3
+  (`crates/pq-p2p`), about 30 KB per handshake.
+* Node identities are **ML-DSA-87** (`Qm…` PeerIds), signed over the handshake
+  transcript; classical libp2p peers and WebRTC are refused.
+* `snow`, `litep2p` and `sc-network` are vendored with marked patches,
+  guarded by `scripts/check-vendor.sh`.
+
+**M2 step 3: post-quantum finality** ✅ (two validators verified live)
 
 * GRANDPA votes and justifications are **ML-DSA-87** (deterministic, context
   `FINALITY_VOTE`). A 4-authority justification is 21.8 KB.
 * One upstream crate is patched (`vendor/sp-consensus-grandpa`, about 15
   lines), guarded by `scripts/check-vendor.sh`.
-* Block production *and* finality are now post-quantum; the P2P handshake is
-  next.
+* Block production *and* finality are post-quantum.
 
 **M2 step 2: fees and weights** ✅ (weights measured: 846 µs per extrinsic)
 
@@ -104,7 +118,8 @@ crates/pq-p2p/         P2P: composite KEM ML-KEM-768 + HQC-3, ML-DSA node identi
 crates/p2p-tests/      end-to-end tests of the post-quantum P2P handshake (M2)
 runtime/               FRAME runtime with PQ transaction signatures (M1)
 node/                  node binary, pq-account / pq-transfer commands (M1)
-scripts/               pq-transfer.sh, benchmark-overhead.sh, check-vendor.sh
+docker/                four-validator Docker testnet (see docker/README.md)
+scripts/               pq-transfer.sh, benchmark-overhead.sh, check-vendor.sh, testnet.sh
 vendor/                patched upstream crates (sp-consensus-grandpa, snow, litep2p, sc-network) + patches
 docs/                  architecture, roadmap, dev-chain guide
 tools/                 independent reference implementations

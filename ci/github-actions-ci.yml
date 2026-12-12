@@ -60,5 +60,6 @@ jobs:
         run: |
           ./target/release/qv-node pq-account --suri //Alice
           ./target/release/qv-node build-spec --chain dev > /dev/null
+          ./target/release/qv-node build-spec --chain local4 > /dev/null
           test "$(./target/release/qv-node p2p-peer-id --node-key 0000000000000000000000000000000000000000000000000000000000000001)" = \
                "PeerId: QmagHpu3sArG47y8397JRZdiiXQpMiiTHaeThqMEYqSsrV"

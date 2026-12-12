@@ -14,6 +14,7 @@ cargo test -p qv-pq-crypto -p qv-pq-substrate  # fast loop for crypto work (~30 
 cargo test --release -p qv-pq-p2p             # P2P KEM + identity (release: HQC is slow in debug)
 SKIP_WASM_BUILD=1 cargo test -p qv-p2p-tests  # two litep2p nodes over the PQ handshake
 scripts/check-vendor.sh [--regen]             # vendored crates = upstream + vendor/<crate>.patch
+scripts/testnet.sh build|up|status|fault|down # 4-validator Docker testnet (docker/README.md)
 SKIP_WASM_BUILD=1 cargo test -p qv-runtime --test pq_transfer
 cargo clippy -p qv-pq-crypto --all-targets -- -D warnings   # must be clean
 cargo fmt --check -p qv-pq-crypto -p qv-pq-substrate        # runtime/node keep upstream tab style
@@ -89,6 +90,7 @@ vendor/sp-consensus-grandpa/     patched upstream crate (ML-DSA GRANDPA keys); v
 vendor/snow, vendor/litep2p      Noise XXhfs + QvKem768h, ML-DSA node identity (crypto/mldsa.rs, crypto/noise/)
 vendor/sc-network/               node key -> ML-DSA identity, WebRTC refused
 crates/p2p-tests/tests/          end-to-end tests of the PQ handshake through litep2p's API
+docker/                          4-validator testnet: Dockerfile, docker-compose.yml (chain spec local4)
 crates/pq-substrate/src/keystore.rs    QvKeystore (LocalKeystore wrapper for ML-DSA keys)
 runtime/src/lib.rs               Signature = QvSignature
 runtime/src/genesis_config_presets.rs   PQ dev accounts endowed

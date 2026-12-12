@@ -90,7 +90,9 @@ Step 4: post-quantum P2P (design: [`docs/design/M2-pq-p2p.md`](design/M2-pq-p2p.
 - [x] Live test: two-validator `local` chain connects, produces and finalises over the PQ transport
       (2026-12-12: `Qm…` identities, 1 peer each, alternating blocks, finality 2 blocks behind best)
 - [ ] HQC: freeze when FIPS 207 is final (bump `qv-p2p/1` if parameters change)
-- [ ] 4-node local testnet in Docker
+- [x] 4-node local testnet in Docker: chain spec `local4` (Alice, Bob, Charlie, Dave), `docker/`,
+      `scripts/testnet.sh` (build / up / status / fault / down)
+- [ ] Run `scripts/testnet.sh fault` on the developer machine (1 of 4 down: finality continues; 2 of 4: stalls; recovery)
 
 ## M3 — Checkpoints
 

@@ -1,0 +1,101 @@
+# Quantum Vault: four-validator local testnet (chain spec `local4`).
+#
+#   scripts/testnet.sh build    # cargo build --release + docker image
+#   scripts/testnet.sh up       # start alice, bob, charlie, dave
+#   scripts/testnet.sh status   # best / finalised block and peers per node
+#   scripts/testnet.sh fault    # 1 of 4 down: finality continues; 2 of 4 down: it stalls
+#   scripts/testnet.sh down     # stop (add -v to wipe the chain data)
+#
+# Every node is an Aura + GRANDPA validator with ML-DSA-87 consensus keys
+# (`--alice` … `--dave`) and an ML-DSA-87 network identity from a fixed, PUBLIC
+# dev node key: never reuse these keys outside this local testnet.
+# P2P runs over Noise XXhfs (X25519 + ML-KEM-768 + HQC-3); see docker/README.md.
+
+name: quantum-vault
+
+x-node: &node
+  image: quantum-vault-node:local
+  restart: unless-stopped
+  networks: [qv]
+  stop_grace_period: 20s
+
+services:
+  alice:
+    <<: *node
+    container_name: qv-alice
+    hostname: alice
+    command:
+      - --chain=local4
+      - --alice
+      - --name=alice
+      - --base-path=/data
+      - --node-key=0000000000000000000000000000000000000000000000000000000000000001
+      - --listen-addr=/ip4/0.0.0.0/tcp/30333
+      - --rpc-external
+      - --rpc-cors=all
+      - --prometheus-external
+      - --bootnodes=/dns4/bob/tcp/30333/p2p/QmYT5jt8Ui8iL7toaWAEdwnh4QdEC1UCoqGxxEixwqAydq
+    ports: ["127.0.0.1:9944:9944", "127.0.0.1:9615:9615"]
+    volumes: ["alice-data:/data"]
+
+  bob:
+    <<: *node
+    container_name: qv-bob
+    hostname: bob
+    command:
+      - --chain=local4
+      - --bob
+      - --name=bob
+      - --base-path=/data
+      - --node-key=0000000000000000000000000000000000000000000000000000000000000002
+      - --listen-addr=/ip4/0.0.0.0/tcp/30333
+      - --rpc-external
+      - --rpc-cors=all
+      - --bootnodes=/dns4/alice/tcp/30333/p2p/QmagHpu3sArG47y8397JRZdiiXQpMiiTHaeThqMEYqSsrV
+    ports: ["127.0.0.1:9945:9944"]
+    volumes: ["bob-data:/data"]
+
+  charlie:
+    <<: *node
+    container_name: qv-charlie
+    hostname: charlie
+    command:
+      - --chain=local4
+      - --charlie
+      - --name=charlie
+      - --base-path=/data
+      - --node-key=0000000000000000000000000000000000000000000000000000000000000003
+      - --listen-addr=/ip4/0.0.0.0/tcp/30333
+      - --rpc-external
+      - --rpc-cors=all
+      - --bootnodes=/dns4/alice/tcp/30333/p2p/QmagHpu3sArG47y8397JRZdiiXQpMiiTHaeThqMEYqSsrV
+      - --bootnodes=/dns4/bob/tcp/30333/p2p/QmYT5jt8Ui8iL7toaWAEdwnh4QdEC1UCoqGxxEixwqAydq
+    ports: ["127.0.0.1:9946:9944"]
+    volumes: ["charlie-data:/data"]
+
+  dave:
+    <<: *node
+    container_name: qv-dave
+    hostname: dave
+    command:
+      - --chain=local4
+      - --dave
+      - --name=dave
+      - --base-path=/data
+      - --node-key=0000000000000000000000000000000000000000000000000000000000000004
+      - --listen-addr=/ip4/0.0.0.0/tcp/30333
+      - --rpc-external
+      - --rpc-cors=all
+      - --bootnodes=/dns4/alice/tcp/30333/p2p/QmagHpu3sArG47y8397JRZdiiXQpMiiTHaeThqMEYqSsrV
+      - --bootnodes=/dns4/bob/tcp/30333/p2p/QmYT5jt8Ui8iL7toaWAEdwnh4QdEC1UCoqGxxEixwqAydq
+    ports: ["127.0.0.1:9947:9944"]
+    volumes: ["dave-data:/data"]
+
+networks:
+  qv: {}
+
+volumes:
+  alice-data: {}
+  bob-data: {}
+  charlie-data: {}
+  dave-data: {}

@@ -103,11 +103,28 @@ pub fn local_config_genesis() -> Value {
 	)
 }
 
+/// Name of the four-validator local testnet preset (Docker testnet, `docker/`).
+pub const LOCAL_TESTNET_4_RUNTIME_PRESET: &str = "local_testnet_4";
+
+/// Four validators (Alice, Bob, Charlie, Dave): GRANDPA needs 3 of 4 votes, so
+/// the chain keeps finalising with one validator down and stalls with two.
+pub fn local_4_config_genesis() -> Value {
+	testnet_genesis(
+		["//Alice", "//Bob", "//Charlie", "//Dave"]
+			.iter()
+			.map(|suri| (dev_aura(suri), dev_grandpa(suri)))
+			.collect(),
+		dev_accounts(),
+		dev::account("Alice"),
+	)
+}
+
 /// Provides the JSON representation of predefined genesis config for given `id`.
 pub fn get_preset(id: &PresetId) -> Option<Vec<u8>> {
 	let patch = match id.as_ref() {
 		sp_genesis_builder::DEV_RUNTIME_PRESET => development_config_genesis(),
 		sp_genesis_builder::LOCAL_TESTNET_RUNTIME_PRESET => local_config_genesis(),
+		LOCAL_TESTNET_4_RUNTIME_PRESET => local_4_config_genesis(),
 		_ => return None,
 	};
 	Some(
@@ -122,5 +139,6 @@ pub fn preset_names() -> Vec<PresetId> {
 	vec![
 		PresetId::from(sp_genesis_builder::DEV_RUNTIME_PRESET),
 		PresetId::from(sp_genesis_builder::LOCAL_TESTNET_RUNTIME_PRESET),
+		PresetId::from(LOCAL_TESTNET_4_RUNTIME_PRESET),
 	]
 }
