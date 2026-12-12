@@ -1,6 +1,6 @@
 # M2 step 4 — Post-quantum P2P transport and node identity
 
-Status: **accepted** (11 Dec 2026, HQC-3) — spike done, see §12
+Status: **implemented** (12 Dec 2026), live two-node test pending; spike §12, implementation notes §13
 Target: polkadot-sdk stable2611 — litep2p 0.17.0, sc-network 0.62.0, snow 0.9.7
 
 ## 1. Goal and threat
@@ -222,11 +222,11 @@ private-key format of FIPS 207 does not affect us.
 Same mechanism as step 3 (`[patch.crates-io]` + `scripts/check-vendor.sh`,
 generalised to a list of crates):
 
-| Crate | Change | Estimated size |
+| Crate | Change | Patch (lines of diff) |
 |---|---|---|
-| snow 0.9.7 | add `KemChoice::QvKem768h`; raise `MAXKEMPUBLEN` 4096→8192 and `MAXKEMCTLEN` 4096→12288 (composite pk 5698 B, ct 10066 B) | ~10 lines (spike-verified) |
-| litep2p 0.17.0 | ML-DSA key type, PeerId, payload signing over `h`, `XXhfs` parameters, KEM resolver, Ed25519 rejection, WebRTC off | ~300–500 lines |
-| sc-network 0.62.0 | `NodeKeyConfig`, key file name, litep2p keypair conversion, `signature.rs` | ~50–100 lines |
+| snow 0.9.7 | `KemChoice::QvKem768h`; `MAXKEMPUBLEN` 4096→8192, `MAXKEMCTLEN` 4096→12288 | 75 |
+| litep2p 0.17.0 | `crypto/mldsa.rs` (new), `MlDsa87` key type, `XXhfs` + prologue, identity frames over `h_final`, KEM resolver, WebRTC refused, identity type swapped in config/transports/identify | 1142 (incl. removed `[[test]]`/`[[example]]` sections and adapted tests) |
+| sc-network 0.62.0 | node key → ML-DSA seed, `/p2p` address check, WebRTC addresses refused, `sign_with_local_identity` | 134 |
 
 The composite KEM itself lives in our crate (`qv-pq-p2p`), not in the
 vendored code, to keep the patches small. sc-network gets frequent
@@ -254,10 +254,9 @@ most often; `check-vendor.sh` catches drift.
 
 1. ~~Spike~~ — done, §12.
 2. ~~`crates/pq-p2p`~~ — done (`qv-pq-p2p` 0.1.0, 17 tests).
-3. Vendor snow and litep2p, apply patches, handshake tests.
-4. Vendor sc-network, node key, CLI tool, docs, `check-vendor.sh` for
-   all three crates.
-5. Live test by the user.
+3. ~~Vendor snow and litep2p~~ — done.
+4. ~~Vendor sc-network, node key, CLI tool, docs, `check-vendor.sh`~~ — done.
+5. Live test by the user (two-validator `local` chain, `docs/DEV-CHAIN.md`).
 
 ## 11. Out of scope / later
 
@@ -284,3 +283,28 @@ resolver. Results:
   that moved the identity to the first transport frame (§4.2).
 
 The spike code becomes the starting point of `crates/pq-p2p` (step 2 of §10).
+
+## 13. Implementation notes (12 Dec 2026)
+
+- **Flow in `litep2p::crypto::noise::handshake`:** msg 1 (`e, e1`, 5730 B),
+  msg 2 (`e, ee, ekem1, s, es`, 10178 B), msg 3 (`s, se`); `h_final` is read before
+  switching to transport mode; each side writes its identity frame as the first
+  transport frame (same `u16` length framing as `NoiseSocket`), reads the peer's,
+  and only a verified frame yields the `PeerId`. The upper layers (multistream,
+  yamux) start after that, unchanged.
+- **Local identity type:** `litep2p::crypto::mldsa::Keypair` replaces
+  `ed25519::Keypair` in `ConfigBuilder::with_keypair`, the transport manager, TCP,
+  WebSocket and identify. The `ed25519` module stays (sc-network-types uses it for
+  conversions), but no connection can be authenticated with it.
+- **Node key file name:** kept as `secret_ed25519` (deviation from §4.3, which
+  proposed `secret_mldsa87`): renaming means patching `sc-cli` as well. The file is
+  32 random bytes either way; on a fresh chain nothing is reinterpreted.
+- **Dialing a wrong PeerId:** rejected with `PeerIdMismatch` when the address is
+  known (`add_known_address` + `dial`). Upstream litep2p hits a `debug_assert!` in
+  the transport manager for a mismatched `dial_address` (release builds reject the
+  connection with `InvalidState`); unrelated to this patch.
+- **Tests that cannot run:** litep2p is not a workspace member, so cargo does not
+  run its in-crate tests; `crates/p2p-tests` covers the handshake through the public
+  API: TCP and WebSocket connections with ML-DSA PeerIds and ping traffic, a
+  classical `Noise_XX` peer closed without an answer, a bit flipped in message 2
+  failing the dial, a wrong PeerId failing with `PeerIdMismatch`.

@@ -65,6 +65,8 @@ qv-pq-substrate = { workspace = true, default-features = true }
 frame-benchmarking = { workspace = true, default-features = true, optional = true }
 codec = { workspace = true, default-features = true }
 hex = "0.4"
+bs58 = "0.5.1"
+qv-pq-p2p = { workspace = true }
 
 # Temporary: forwards `try-runtime` to `pallet-staking`, which `frame-benchmarking-cli` pulls in.
 # The next template sync removes this.

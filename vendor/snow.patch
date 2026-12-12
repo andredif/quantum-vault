@@ -1,0 +1,75 @@
+diff -ruN a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -92,23 +92,6 @@
+ name = "snow"
+ path = "src/lib.rs"
+ 
+-[[example]]
+-name = "simple"
+-path = "examples/simple.rs"
+-
+-[[test]]
+-name = "general"
+-path = "tests/general.rs"
+-
+-[[test]]
+-name = "vectors"
+-path = "tests/vectors.rs"
+-
+-[[bench]]
+-name = "benches"
+-path = "benches/benches.rs"
+-harness = false
+-
+ [dependencies.aes-gcm]
+ version = "0.10"
+ optional = true
+diff -ruN a/src/constants.rs b/src/constants.rs
+--- a/src/constants.rs
++++ b/src/constants.rs
+@@ -8,8 +8,10 @@
+ pub const MAXMSGLEN: usize = 65535;
+ 
+ #[cfg(feature = "hfs")]
+-pub const MAXKEMPUBLEN: usize = 4096;
++// QUANTUM VAULT PATCH: composite ML-KEM-768 + HQC-3 public key is 5698 bytes.
++pub const MAXKEMPUBLEN: usize = 8192;
+ #[cfg(feature = "hfs")]
+-pub const MAXKEMCTLEN: usize = 4096;
++// QUANTUM VAULT PATCH: composite ML-KEM-768 + HQC-3 ciphertext is 10066 bytes.
++pub const MAXKEMCTLEN: usize = 12288;
+ #[cfg(feature = "hfs")]
+ pub const MAXKEMSSLEN: usize = 32;
+diff -ruN a/src/params/mod.rs b/src/params/mod.rs
+--- a/src/params/mod.rs
++++ b/src/params/mod.rs
+@@ -108,6 +108,8 @@
+ #[derive(PartialEq, Copy, Clone, Debug)]
+ pub enum KemChoice {
+     Kyber1024,
++    /// QUANTUM VAULT PATCH: composite ML-KEM-768 + HQC-3 (resolved by litep2p).
++    QvKem768h,
+ }
+ 
+ #[cfg(feature = "hfs")]
+@@ -118,6 +120,7 @@
+         use self::KemChoice::*;
+         match s {
+             "Kyber1024" => Ok(Kyber1024),
++            "QvKem768h" => Ok(QvKem768h),
+             _ => Err(PatternProblem::UnsupportedKemType.into()),
+         }
+     }
+diff -ruN a/src/resolvers/default.rs b/src/resolvers/default.rs
+--- a/src/resolvers/default.rs
++++ b/src/resolvers/default.rs
+@@ -62,6 +62,8 @@
+     fn resolve_kem(&self, choice: &KemChoice) -> Option<Box<dyn Kem>> {
+         match *choice {
+             KemChoice::Kyber1024 => Some(Box::new(Kyber1024::default())),
++            // QUANTUM VAULT PATCH: QvKem768h is provided by litep2p's resolver.
++            _ => None,
+         }
+     }
+ }

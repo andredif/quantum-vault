@@ -1,0 +1,134 @@
+diff -ruN a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -37,16 +37,6 @@
+ name = "sc_network"
+ path = "src/lib.rs"
+ 
+-[[bench]]
+-name = "notifications_protocol"
+-path = "benches/notifications_protocol.rs"
+-harness = false
+-
+-[[bench]]
+-name = "request_response_protocol"
+-path = "benches/request_response_protocol.rs"
+-harness = false
+-
+ [dependencies.array-bytes]
+ version = "6.2.2"
+ default-features = true
+diff -ruN a/src/config.rs b/src/config.rs
+--- a/src/config.rs
++++ b/src/config.rs
+@@ -931,7 +931,14 @@
+ 		// Take the source before resolving, otherwise every key would look like a `--node-key`.
+ 		let node_key_origin = self.node_key.source();
+ 		let keypair = self.node_key.clone().into_keypair()?;
+-		let local_peer_id = keypair.public().to_peer_id();
++		// QUANTUM VAULT PATCH: the PeerId is that of the ML-DSA-87 identity seeded by the node
++		// key (see `Litep2pNetworkBackend::get_keypair`), not of the Ed25519 key.
++		let local_peer_id: PeerId = {
++			let secret: litep2p::crypto::ed25519::SecretKey = keypair.secret().into();
++			let seed = litep2p::crypto::mldsa::SecretKey::try_from_bytes(secret.to_bytes())
++				.map_err(crate::error::Error::Litep2p)?;
++			litep2p::crypto::mldsa::Keypair::from(seed).public().to_peer_id().into()
++		};
+ 
+ 		let certhash = listen_webrtc
+ 			.then(|| webrtc::derive_certificate(keypair.secret().into()))
+diff -ruN a/src/litep2p/mod.rs b/src/litep2p/mod.rs
+--- a/src/litep2p/mod.rs
++++ b/src/litep2p/mod.rs
+@@ -51,7 +51,8 @@
+ use futures::StreamExt;
+ use litep2p::{
+ 	config::ConfigBuilder,
+-	crypto::ed25519::Keypair,
++	// QUANTUM VAULT PATCH: the node identity is ML-DSA-87.
++	crypto::mldsa::Keypair,
+ 	error::{DialError, NegotiationError},
+ 	executor::Executor,
+ 	protocol::{
+@@ -59,7 +60,7 @@
+ 		request_response::ConfigBuilder as RequestResponseConfigBuilder,
+ 	},
+ 	transport::{
+-		tcp::config::Config as TcpTransportConfig, webrtc::config::Config as WebRtcTransportConfig,
++		tcp::config::Config as TcpTransportConfig,
+ 		websocket::config::Config as WebSocketTransportConfig, ConnectionLimitsConfig, Endpoint,
+ 	},
+ 	types::{
+@@ -258,11 +259,16 @@
+ 
+ impl Litep2pNetworkBackend {
+ 	/// Get `litep2p` keypair from `NodeKeyConfig`.
++	///
++	/// QUANTUM VAULT PATCH: the 32 secret bytes of the node key (`--node-key`, the node key
++	/// file) are the seed of an ML-DSA-87 identity instead of an Ed25519 secret key.
+ 	fn get_keypair(node_key: &NodeKeyConfig) -> Result<(Keypair, litep2p::PeerId), Error> {
+ 		let secret: litep2p::crypto::ed25519::SecretKey =
+ 			node_key.clone().into_keypair()?.secret().into();
++		let seed = litep2p::crypto::mldsa::SecretKey::try_from_bytes(secret.to_bytes())
++			.map_err(Error::Litep2p)?;
+ 
+-		let local_identity = Keypair::from(secret);
++		let local_identity = Keypair::from(seed);
+ 		let local_public = local_identity.public();
+ 		let local_peer_id = local_public.to_peer_id();
+ 
+@@ -327,7 +333,7 @@
+ 			};
+ 		}
+ 
+-		let mut config_builder = config_builder
++		let config_builder = config_builder
+ 			.with_websocket(WebSocketTransportConfig {
+ 				listen_addresses: websocket_addresses.into_iter().map(Into::into).collect(),
+ 				yamux_config: litep2p::yamux::Config::default(),
+@@ -341,15 +347,14 @@
+ 				..Default::default()
+ 			});
+ 
+-		if !webrtc_addresses.is_empty() {
+-			let certificate =
+-				webrtc::derive_certificate(keypair.secret()).map_err(Error::Litep2p)?;
+-			log::info!(target: LOG_TARGET, "WebRTC certhash: {}", certificate.certhash_b64());
+-			config_builder = config_builder.with_webrtc(WebRtcTransportConfig {
+-				listen_addresses: webrtc_addresses.into_iter().map(Into::into).collect(),
+-				certificate: Some(certificate),
+-				..Default::default()
+-			});
++		// QUANTUM VAULT PATCH: WebRTC (DTLS with classical ECDHE and an Ed25519-derived
++		// certificate) is not post-quantum, so `webrtc-direct` listen addresses are refused.
++		if let Some(address) = webrtc_addresses.into_iter().next() {
++			log::error!(
++				target: LOG_TARGET,
++				"WebRTC is disabled in Quantum Vault (not post-quantum): {address}",
++			);
++			return Err(Error::InvalidWebRtcAddress { address })
+ 		}
+ 
+ 		Ok(config_builder.with_keypair(keypair))
+diff -ruN a/src/litep2p/service.rs b/src/litep2p/service.rs
+--- a/src/litep2p/service.rs
++++ b/src/litep2p/service.rs
+@@ -36,7 +36,7 @@
+ use futures::{channel::oneshot, stream::BoxStream};
+ use libp2p::identity::SigningError;
+ use litep2p::{
+-	addresses::PublicAddresses, crypto::ed25519::Keypair,
++	addresses::PublicAddresses, crypto::mldsa::Keypair,
+ 	types::multiaddr::Multiaddr as LiteP2pMultiaddr,
+ };
+ use parking_lot::RwLock;
+@@ -251,7 +251,8 @@
+ 
+ 		Ok(Signature {
+ 			public_key: crate::service::signature::PublicKey::Litep2p(
+-				litep2p::crypto::PublicKey::Ed25519(public_key),
++				// QUANTUM VAULT PATCH: ML-DSA-87 identity.
++				litep2p::crypto::PublicKey::MlDsa87(public_key),
+ 			),
+ 			bytes,
+ 		})

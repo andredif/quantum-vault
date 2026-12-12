@@ -12,6 +12,8 @@ unchecked roadmap item is the default next task. Running the node:
 SKIP_WASM_BUILD=1 cargo test                 # everything, runtime e2e included
 cargo test -p qv-pq-crypto -p qv-pq-substrate  # fast loop for crypto work (~30 s)
 cargo test --release -p qv-pq-p2p             # P2P KEM + identity (release: HQC is slow in debug)
+SKIP_WASM_BUILD=1 cargo test -p qv-p2p-tests  # two litep2p nodes over the PQ handshake
+scripts/check-vendor.sh [--regen]             # vendored crates = upstream + vendor/<crate>.patch
 SKIP_WASM_BUILD=1 cargo test -p qv-runtime --test pq_transfer
 cargo clippy -p qv-pq-crypto --all-targets -- -D warnings   # must be clean
 cargo fmt --check -p qv-pq-crypto -p qv-pq-substrate        # runtime/node keep upstream tab style
@@ -65,9 +67,15 @@ python3 tools/derive_reference.py "<mnemonic>" "<passphrase>" "//path" 0x01
     `fees_and_weights` tests passing.
 15. **Consensus signatures must stay deterministic** (GRANDPA re-signs stored
     votes). Never switch `QvKeystore` or `consensus_crypto!` to hedged ML-DSA.
-16. **`vendor/sp-consensus-grandpa` is patched upstream code.** Change it only
-    through `vendor/sp-consensus-grandpa.patch` (see `vendor/README.md`) and keep
-    `scripts/check-vendor.sh` green. Validator sets above ~100 need the GRANDPA
+16. **`vendor/` holds patched upstream code** (`sp-consensus-grandpa`, `snow`,
+    `litep2p`, `sc-network`). Mark every change `QUANTUM VAULT PATCH`, regenerate
+    the patches with `scripts/check-vendor.sh --regen` and keep the script green
+    (see `vendor/README.md`).
+17. **The P2P identity is ML-DSA-87 and is bound to the handshake hash.** Never
+    sign only the static X25519 key (a quantum attacker recovers it and replays
+    the payload), never accept Ed25519 identities, never re-enable WebRTC/QUIC
+    without a post-quantum design. Changing a KEM parameter or encoding changes
+    the wire: bump `qv_pq_p2p::PROTOCOL_VERSION` (the KAT in `kem.rs` flags it). Validator sets above ~100 need the GRANDPA
     gossip cap raised first (`docs/design/M2-pq-finality.md` §5).
 
 ## Layout
@@ -78,6 +86,9 @@ crates/pq-substrate/src/consensus.rs   ML-DSA-87 consensus crypto (block_seal, f
 crates/pq-p2p/src/kem.rs         composite KEM ML-KEM-768 + HQC-3 (QvKem768h) + combiner, wire KAT
 crates/pq-p2p/src/identity.rs    ML-DSA-87 node identity, PeerId, post-handshake identity frame
 vendor/sp-consensus-grandpa/     patched upstream crate (ML-DSA GRANDPA keys); vendor/README.md
+vendor/snow, vendor/litep2p      Noise XXhfs + QvKem768h, ML-DSA node identity (crypto/mldsa.rs, crypto/noise/)
+vendor/sc-network/               node key -> ML-DSA identity, WebRTC refused
+crates/p2p-tests/tests/          end-to-end tests of the PQ handshake through litep2p's API
 crates/pq-substrate/src/keystore.rs    QvKeystore (LocalKeystore wrapper for ML-DSA keys)
 runtime/src/lib.rs               Signature = QvSignature
 runtime/src/genesis_config_presets.rs   PQ dev accounts endowed

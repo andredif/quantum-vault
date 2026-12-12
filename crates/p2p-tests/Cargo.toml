@@ -1,0 +1,22 @@
+[package]
+name = "qv-p2p-tests"
+version = "0.1.0"
+description = "End-to-end tests of the post-quantum P2P layer (vendored litep2p + qv-pq-p2p)"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+litep2p = { version = "0.17.0", features = ["websocket"] }
+qv-pq-p2p = { workspace = true }
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "net", "time", "io-util"] }
+futures = "0.3.34"
+bs58 = "0.5.1"

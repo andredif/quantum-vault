@@ -48,6 +48,9 @@ pub enum Subcommand {
 	/// Show the ML-DSA-87 Aura key of a secret URI (for `author_insertKey`).
 	PqConsensusKey(crate::pq_tools::PqConsensusKeyCmd),
 
+	/// Show the post-quantum (ML-DSA-87) PeerId of a node key, e.g. for `--bootnodes`.
+	P2pPeerId(crate::pq_tools::P2pPeerIdCmd),
+
 	/// Build an ML-DSA-signed balance transfer and print it as hex
 	/// (submit it with `author_submitExtrinsic`).
 	PqTransfer(crate::pq_tools::PqTransferCmd),

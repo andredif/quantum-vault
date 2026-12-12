@@ -86,6 +86,55 @@ impl PqAccountCmd {
 	}
 }
 
+/// Print the PeerId of a node key.
+///
+/// The 32 secret bytes of a node key (`--node-key`, or the node key file under
+/// `<base-path>/chains/<chain>/network/`) are the seed of the node's ML-DSA-87 network
+/// identity; the PeerId is the SHA-256 multihash of that public key
+/// (`docs/design/M2-pq-p2p.md` §4.3).
+#[derive(Debug, Clone, clap::Parser)]
+#[group(required = true, multiple = false)]
+pub struct P2pPeerIdCmd {
+	/// Node key as 64 hex characters (as passed to `--node-key`).
+	#[arg(long)]
+	pub node_key: Option<String>,
+	/// Node key file (32 raw bytes or 64 hex characters).
+	#[arg(long)]
+	pub node_key_file: Option<std::path::PathBuf>,
+}
+
+impl P2pPeerIdCmd {
+	pub fn run(&self) -> sc_cli::Result<()> {
+		let seed = match (&self.node_key, &self.node_key_file) {
+			(Some(hex), _) => parse_node_key(hex.as_bytes())?,
+			(None, Some(path)) => parse_node_key(&std::fs::read(path)?)?,
+			(None, None) => return Err("pass --node-key or --node-key-file".into()),
+		};
+		println!("PeerId: {}", p2p_peer_id(&seed));
+		Ok(())
+	}
+}
+
+/// Parse a node key: 64 hex characters (optionally `0x`-prefixed) or 32 raw bytes.
+pub fn parse_node_key(input: &[u8]) -> sc_cli::Result<[u8; 32]> {
+	let trimmed = String::from_utf8(input.to_vec())
+		.ok()
+		.map(|s| s.trim().trim_start_matches("0x").to_string());
+	if let Some(hex_str) = trimmed.filter(|s| s.len() == 64) {
+		let bytes = hex::decode(&hex_str).map_err(|e| format!("invalid hex node key: {e}"))?;
+		return Ok(bytes.try_into().expect("64 hex characters are 32 bytes"));
+	}
+	input
+		.try_into()
+		.map_err(|_| "a node key is 32 bytes or 64 hex characters".into())
+}
+
+/// Base58 PeerId of the ML-DSA-87 identity derived from a node key.
+pub fn p2p_peer_id(seed: &[u8; 32]) -> String {
+	let identity = qv_pq_p2p::identity::IdentityKeypair::from_seed(seed);
+	bs58::encode(identity.peer_id()).into_string()
+}
+
 /// Print the ML-DSA-87 Aura (block-seal) key of a secret URI, for `author_insertKey`.
 ///
 /// Consensus keys use sp-core SURI semantics (`//Alice` = the dev phrase with a hard
@@ -290,6 +339,25 @@ mod tests {
 			let xt = build_transfer(&alice, bob, UNIT, 1, H256::repeat_byte(7)).unwrap();
 			assert!(Executive::apply_extrinsic(xt).is_err());
 		});
+	}
+
+	#[test]
+	fn p2p_peer_ids_of_node_keys() {
+		let mut alice = [0u8; 32];
+		alice[31] = 1;
+		let hex_key = format!("{:064x}", 1);
+		assert_eq!(parse_node_key(hex_key.as_bytes()).unwrap(), alice);
+		assert_eq!(parse_node_key(format!("0x{hex_key}\n").as_bytes()).unwrap(), alice);
+		assert_eq!(parse_node_key(&alice).unwrap(), alice);
+		assert!(parse_node_key(b"too short").is_err());
+
+		let peer = p2p_peer_id(&alice);
+		assert!(peer.starts_with("Qm"), "{peer}");
+		println!("node key 0x..01 -> {peer}");
+		let mut bob = [0u8; 32];
+		bob[31] = 2;
+		println!("node key 0x..02 -> {}", p2p_peer_id(&bob));
+		assert_ne!(peer, p2p_peer_id(&bob));
 	}
 
 	#[test]

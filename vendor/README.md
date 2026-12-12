@@ -1,17 +1,29 @@
 # Vendored crates
 
-Quantum Vault patches **one** upstream crate. Everything else comes unmodified
+Quantum Vault patches **four** upstream crates. Everything else comes unmodified
 from crates.io at polkadot-sdk **stable2611**.
 
 | crate | upstream version | why | patch |
 |---|---|---|---|
 | `sp-consensus-grandpa` | 32.0.0 (stable2611) | GRANDPA authority keys are ML-DSA-87 instead of ed25519 | [`sp-consensus-grandpa.patch`](sp-consensus-grandpa.patch) |
+| `snow` | 0.9.7 | Noise library: register the composite KEM `QvKem768h` and raise the KEM buffer limits | [`snow.patch`](snow.patch) |
+| `litep2p` | 0.17.0 (stable2611) | P2P handshake `XXhfs` (X25519 + ML-KEM-768 + HQC-3), ML-DSA-87 node identity, WebRTC refused | [`litep2p.patch`](litep2p.patch) |
+| `sc-network` | 0.62.0 (stable2611) | node key → ML-DSA-87 identity, WebRTC addresses refused | [`sc-network.patch`](sc-network.patch) |
 
-It is wired in through `[patch.crates-io]` in the root `Cargo.toml`, so
-`sc-consensus-grandpa`, `pallet-grandpa` and every other crate that depends on
-`sp-consensus-grandpa` use the patched copy.
+They are wired in through `[patch.crates-io]` in the root `Cargo.toml`, so every
+crate that depends on them uses the patched copy. Each vendored directory holds
+the published package's `src/`, `build.rs`, `res/`, `Cargo.toml`, licence and
+README; tests, benches, examples and docs are left out (and their `[[test]]`,
+`[[bench]]`, `[[example]]` sections removed from `Cargo.toml`, which is part of
+the patch). `Cargo.toml.upstream-orig` is the upstream manifest as published.
+Every changed place in the code is marked `QUANTUM VAULT PATCH`.
 
-## What the patch changes
+Design: [`docs/design/M2-pq-finality.md`](../docs/design/M2-pq-finality.md) (GRANDPA)
+and [`docs/design/M2-pq-p2p.md`](../docs/design/M2-pq-p2p.md) (P2P).
+
+## What the patches change
+
+### sp-consensus-grandpa
 
 1. `mod app` re-exports `qv_pq_substrate::grandpa::*` instead of running
    `app_crypto!(ed25519, GRANDPA)`. `AuthorityId`, `AuthoritySignature` and
@@ -22,26 +34,68 @@ It is wired in through `[patch.crates-io]` in the root `Cargo.toml`, so
    which `sc-consensus-grandpa` relies on (it re-signs stored votes).
 3. `Cargo.toml`: dependency on `qv-pq-substrate` (path), forwarded `std` feature.
 
-`Cargo.toml.upstream-orig` is the upstream manifest as published, kept for reference.
+### snow
+
+1. `KemChoice::QvKem768h` (parsed from the protocol name). snow does not implement
+   it: litep2p's resolver supplies it from `qv-pq-p2p`.
+2. `MAXKEMPUBLEN` 4096 → 8192 and `MAXKEMCTLEN` 4096 → 12288: the composite public
+   key is 5698 bytes and the ciphertext 10066 bytes.
+
+### litep2p
+
+1. `crypto::mldsa` (new file): ML-DSA-87 `Keypair` / `SecretKey` (32-byte seed) /
+   `PublicKey`, backed by `qv-pq-p2p::identity`. It replaces `crypto::ed25519::Keypair`
+   as the local identity everywhere (config, transport manager, TCP, WebSocket,
+   identify). `crypto::PublicKey` and `RemotePublicKey` gain an `MlDsa87` variant;
+   `keys.proto` gains `KeyType MlDsa87 = 81`. PeerIds are SHA-256 multihashes (`Qm…`).
+2. `crypto::noise`: protocol `Noise_XXhfs_25519+QvKem768h_ChaChaPoly_SHA256`, prologue
+   `qv-p2p/1`, handshake buffers sized for the KEM. The handshake payloads no longer
+   carry the identity; after the handshake each side sends one transport frame with
+   its ML-DSA-87 identity, signed over the final handshake hash, and the remote frame
+   is verified before the connection exists. Ed25519 identities are rejected.
+   `crypto::noise::protocol`: resolver for `QvKem768h` (adapter to `qv-pq-p2p::kem`).
+3. WebRTC: the WebRTC Noise handshake is refused (DTLS is classical).
+4. `Cargo.toml`: `snow` feature `hfs`, dependency on `qv-pq-p2p` (path).
+
+Cargo does not run tests of a crate that is not a workspace member, so litep2p's
+in-crate tests (including the adapted ones in `crypto/noise/mod.rs`) are not run.
+The post-quantum handshake is covered by `crates/p2p-tests`: two litep2p nodes
+over TCP and WebSocket, classical libp2p peer rejected, tampered handshake,
+wrong PeerId.
+
+### sc-network
+
+1. `Litep2pNetworkBackend::get_keypair`: the 32 secret bytes of the node key
+   (`--node-key`, `network/secret_ed25519`) seed the ML-DSA-87 identity. The
+   `/p2p/<PeerId>` check on configured listen/public addresses (`config.rs`) uses
+   the same identity.
+2. `webrtc-direct` listen addresses are refused at start-up.
+3. `sign_with_local_identity` returns an ML-DSA-87 public key.
+
+The node key file keeps its upstream name `secret_ed25519` (renaming it would
+mean patching `sc-cli` too); its content is a random 32-byte seed either way.
 
 ## Guard
 
-`scripts/check-vendor.sh` (also run in CI) fails if:
+`scripts/check-vendor.sh` (also run in CI) fails if, for any of the crates:
 
-* `Cargo.lock` contains a crates.io copy of `sp-consensus-grandpa`. If an
-  upstream crate starts requiring a newer patch version, Cargo would silently
-  ignore our patch and mix ed25519 and ML-DSA GRANDPA types;
-* the vendored `src/` no longer matches upstream 32.0.0 + `sp-consensus-grandpa.patch`.
+* `Cargo.lock` contains a crates.io copy. If an upstream crate starts requiring a
+  newer version, Cargo would silently ignore our patch and mix classical and
+  post-quantum types;
+* the vendored directory no longer matches the upstream package + `vendor/<crate>.patch`.
+
+`scripts/check-vendor.sh --regen` rewrites the `.patch` files from `vendor/` after
+an intentional change.
 
 ## Upgrading polkadot-sdk
 
-1. Note the `sp-consensus-grandpa` version of the new stable release
-   (the solochain template's `Cargo.lock` lists it).
-2. If it is unchanged, there is nothing to do here.
-3. Otherwise, replace `vendor/sp-consensus-grandpa/` with the new upstream package
-   (`~/.cargo/registry/src/*/sp-consensus-grandpa-<version>/`) and re-apply the
-   patch: `patch -p1 -d vendor/sp-consensus-grandpa < vendor/sp-consensus-grandpa.patch`.
-   Fix any rejected hunks by hand: there are only three.
-4. Update the version in this file and in `scripts/check-vendor.sh`, regenerate the
-   `.patch` file, then run `cargo test` and the node tests
-   (`grandpa_votes_and_justifications_use_ml_dsa`).
+1. Note the versions of the four crates in the new stable release (the solochain
+   template's `Cargo.lock` lists them).
+2. For each crate whose version is unchanged, there is nothing to do.
+3. Otherwise, replace `vendor/<crate>/` with the new upstream package trimmed the
+   same way (`~/.cargo/registry/src/*/<crate>-<version>/`), re-apply the patch
+   (`patch -p1 -d vendor/<crate> < vendor/<crate>.patch`) and fix rejected hunks by
+   hand, searching for `QUANTUM VAULT PATCH` in the old copy.
+4. Update the versions in this file and in `scripts/check-vendor.sh`, run
+   `scripts/check-vendor.sh --regen`, then `cargo test` (including
+   `cargo test -p qv-p2p-tests` and the node tests).

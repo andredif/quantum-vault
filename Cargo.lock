@@ -6081,8 +6081,6 @@ checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 [[package]]
 name = "litep2p"
 version = "0.17.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "afdc06c6cc978c1cf3d0793cebf2d99bd104ae0dd000d64f6f9c22b7ca1e9f34"
 dependencies = [
  "async-trait",
  "bs58",
@@ -6107,6 +6105,7 @@ dependencies = [
  "prost 0.14.6",
  "prost-build 0.14.6",
  "quinn-udp 0.6.3",
+ "qv-pq-p2p",
  "rand 0.8.8",
  "ring 0.17.14",
  "serde",
@@ -8743,6 +8742,7 @@ dependencies = [
 name = "qv-node"
 version = "0.0.0"
 dependencies = [
+ "bs58",
  "clap",
  "finality-grandpa",
  "frame-benchmarking",
@@ -8756,6 +8756,7 @@ dependencies = [
  "pallet-transaction-payment",
  "pallet-transaction-payment-rpc",
  "parity-scale-codec",
+ "qv-pq-p2p",
  "qv-pq-substrate",
  "qv-runtime",
  "sc-basic-authorship",
@@ -8787,6 +8788,17 @@ dependencies = [
  "sp-timestamp",
  "substrate-build-script-utils",
  "substrate-frame-rpc-system",
+]
+
+[[package]]
+name = "qv-p2p-tests"
+version = "0.1.0"
+dependencies = [
+ "bs58",
+ "futures",
+ "litep2p",
+ "qv-pq-p2p",
+ "tokio",
 ]
 
 [[package]]
@@ -10005,8 +10017,6 @@ dependencies = [
 [[package]]
 name = "sc-network"
 version = "0.62.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e1e89620bedce4dd2e16cab6f65d34ba0b49285875c11a65319d6e2157b8c8af"
 dependencies = [
  "array-bytes 6.2.3",
  "async-channel 1.9.0",
@@ -11585,8 +11595,6 @@ checksum = "199905e6153d6405f9728fe44daace35f8f837bbf830bb6e85fbd5828709a886"
 [[package]]
 name = "snow"
 version = "0.9.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5009f31bf053078fec5741f014e5ab0dfc17fb474a105a7bc3ff3a41b1481444"
 dependencies = [
  "aes-gcm",
  "blake2 0.10.6",

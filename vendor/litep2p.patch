@@ -1,0 +1,1142 @@
+diff -ruN a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -54,55 +54,9 @@
+ name = "litep2p"
+ path = "src/lib.rs"
+ 
+-[[example]]
+-name = "custom_executor"
+-path = "examples/custom_executor.rs"
+-
+-[[example]]
+-name = "custom_protocol"
+-path = "examples/custom_protocol.rs"
+-
+-[[example]]
+-name = "echo_notification"
+-path = "examples/echo_notification.rs"
+-required-features = ["quic"]
+-
+-[[example]]
+-name = "gossiping"
+-path = "examples/gossiping.rs"
+-
+-[[example]]
+-name = "mdns_and_ping"
+-path = "examples/mdns_and_ping.rs"
+-
+-[[example]]
+-name = "syncing"
+-path = "examples/syncing.rs"
+-required-features = ["quic"]
+-
+-[[test]]
+-name = "custom_executor"
+-path = "tests/custom_executor.rs"
+-
+-[[test]]
+-name = "mod"
+-path = "tests/mod.rs"
+-
+-[[test]]
+-name = "substream"
+-path = "tests/substream.rs"
+-
+-[[test]]
+-name = "user_protocol"
+-path = "tests/user_protocol.rs"
+-
+-[[test]]
+-name = "user_protocol_2"
+-path = "tests/user_protocol_2.rs"
+-
+-[[test]]
+-name = "webrtc"
+-path = "tests/webrtc.rs"
++# QUANTUM VAULT PATCH: post-quantum KEM and ML-DSA-87 node identity.
++[dependencies.qv-pq-p2p]
++path = "../../crates/pq-p2p"
+ 
+ [dependencies.async-trait]
+ version = "0.1.92"
+@@ -228,7 +182,8 @@
+ 
+ [dependencies.snow]
+ version = "0.9.3"
+-features = ["ring-resolver"]
++# QUANTUM VAULT PATCH: `hfs` enables the KEM tokens of Noise XXhfs.
++features = ["ring-resolver", "hfs"]
+ default-features = false
+ 
+ [dependencies.socket2]
+diff -ruN a/src/config.rs b/src/config.rs
+--- a/src/config.rs
++++ b/src/config.rs
+@@ -21,7 +21,7 @@
+ //! [`Litep2p`](`crate::Litep2p`) configuration.
+ 
+ use crate::{
+-    crypto::ed25519::Keypair,
++    crypto::mldsa::Keypair,
+     executor::{DefaultExecutor, Executor},
+     protocol::{
+         libp2p::{bitswap, identify, kademlia, ping},
+diff -ruN a/src/crypto/mldsa.rs b/src/crypto/mldsa.rs
+--- a/src/crypto/mldsa.rs
++++ b/src/crypto/mldsa.rs
+@@ -0,0 +1,139 @@
++// QUANTUM VAULT PATCH: this file is new (not in upstream litep2p).
++//
++// Permission is hereby granted, free of charge, to any person obtaining a
++// copy of this software and associated documentation files (the "Software"),
++// to deal in the Software without restriction (MIT, as the rest of litep2p).
++
++//! ML-DSA-87 node identity: the local identity key of a Quantum Vault node.
++//!
++//! It replaces Ed25519 as the key that defines the local `PeerId` and
++//! authenticates the node in the Noise handshake. The cryptography lives in
++//! `qv-pq-p2p`; this module adapts it to litep2p's types.
++
++use crate::{error::ParseError, PeerId};
++
++use qv_pq_p2p::identity::{self as qv, IdentityKeypair};
++use zeroize::Zeroizing;
++
++use std::{fmt, sync::Arc};
++
++pub use qv::Role as IdentityRole;
++
++/// Length of the secret seed (same as an Ed25519 secret key).
++pub const SECRET_KEY_LEN: usize = qv::SEED_LEN;
++
++/// An ML-DSA-87 identity keypair. Cheap to clone (shared).
++#[derive(Clone)]
++pub struct Keypair(Arc<IdentityKeypair>);
++
++impl Keypair {
++    /// Generate a new random keypair.
++    pub fn generate() -> Keypair {
++        Keypair(Arc::new(
++            IdentityKeypair::generate().expect("operating system RNG is available"),
++        ))
++    }
++
++    /// Get the public key of this keypair.
++    pub fn public(&self) -> PublicKey {
++        PublicKey(self.0.public_key().to_vec())
++    }
++
++    /// Get the secret seed of this keypair.
++    pub fn secret(&self) -> SecretKey {
++        SecretKey(Zeroizing::new(*self.0.seed()))
++    }
++
++    /// Sign a message (hedged ML-DSA-87, domain-separated from identity frames).
++    pub fn sign(&self, msg: &[u8]) -> Vec<u8> {
++        self.0.sign_message(msg).expect("operating system RNG is available")
++    }
++
++    /// Identity frame for the handshake that ended with `handshake_hash`.
++    pub(crate) fn identity_frame(
++        &self,
++        role: IdentityRole,
++        handshake_hash: &[u8],
++    ) -> Result<Vec<u8>, qv_pq_p2p::Error> {
++        self.0.frame(role, handshake_hash)
++    }
++}
++
++impl fmt::Debug for Keypair {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.debug_struct("mldsa::Keypair").field("public", &self.public()).finish()
++    }
++}
++
++impl From<SecretKey> for Keypair {
++    fn from(sk: SecretKey) -> Keypair {
++        Keypair(Arc::new(IdentityKeypair::from_seed(&sk.0)))
++    }
++}
++
++/// The secret seed of an ML-DSA-87 identity (FIPS 204 `ξ`).
++#[derive(Clone)]
++pub struct SecretKey(Zeroizing<[u8; SECRET_KEY_LEN]>);
++
++impl SecretKey {
++    /// Generate a new random seed.
++    pub fn generate() -> SecretKey {
++        Keypair::generate().secret()
++    }
++
++    /// Create a secret key from 32 seed bytes. The input is zeroized.
++    pub fn try_from_bytes(mut sk_bytes: impl AsMut<[u8]>) -> crate::Result<SecretKey> {
++        let sk_bytes = sk_bytes.as_mut();
++        let seed = <[u8; SECRET_KEY_LEN]>::try_from(&*sk_bytes)
++            .map_err(|_| crate::Error::from(ParseError::InvalidData));
++        zeroize::Zeroize::zeroize(sk_bytes);
++        Ok(SecretKey(Zeroizing::new(seed?)))
++    }
++
++    /// The seed bytes.
++    pub fn to_bytes(&self) -> [u8; SECRET_KEY_LEN] {
++        *self.0
++    }
++}
++
++impl fmt::Debug for SecretKey {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.write_str("mldsa::SecretKey")
++    }
++}
++
++/// An ML-DSA-87 public key (2592 bytes).
++#[derive(Clone, PartialEq, Eq)]
++pub struct PublicKey(Vec<u8>);
++
++impl PublicKey {
++    /// Parse a raw public key.
++    pub fn try_from_bytes(k: &[u8]) -> Result<PublicKey, ParseError> {
++        if k.len() != qv::PUBLIC_KEY_LEN {
++            return Err(ParseError::InvalidPublicKey);
++        }
++        Ok(PublicKey(k.to_vec()))
++    }
++
++    /// Raw public key bytes.
++    pub fn to_bytes(&self) -> Vec<u8> {
++        self.0.clone()
++    }
++
++    /// Verify a signature made with [`Keypair::sign`].
++    #[must_use]
++    pub fn verify(&self, msg: &[u8], sig: &[u8]) -> bool {
++        qv::verify_message(&self.0, msg, sig)
++    }
++
++    /// The `PeerId` of this key (SHA-256 multihash).
++    pub fn to_peer_id(&self) -> PeerId {
++        crate::crypto::PublicKey::MlDsa87(self.clone()).into()
++    }
++}
++
++impl fmt::Debug for PublicKey {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        write!(f, "mldsa::PublicKey({})", self.to_peer_id())
++    }
++}
+diff -ruN a/src/crypto/mod.rs b/src/crypto/mod.rs
+--- a/src/crypto/mod.rs
++++ b/src/crypto/mod.rs
+@@ -24,6 +24,8 @@
+ use crate::{error::ParseError, peer_id::*};
+ 
+ pub mod ed25519;
++// QUANTUM VAULT PATCH: ML-DSA-87 node identity.
++pub mod mldsa;
+ #[cfg(feature = "rsa")]
+ pub mod rsa;
+ 
+@@ -46,6 +48,8 @@
+ pub enum PublicKey {
+     /// A public Ed25519 key.
+     Ed25519(ed25519::PublicKey),
++    /// QUANTUM VAULT PATCH: a public ML-DSA-87 key.
++    MlDsa87(mldsa::PublicKey),
+ }
+ 
+ impl PublicKey {
+@@ -74,6 +78,10 @@
+                 r#type: keys_proto::KeyType::Ed25519 as i32,
+                 data: key.to_bytes().to_vec(),
+             },
++            PublicKey::MlDsa87(key) => keys_proto::PublicKey {
++                r#type: keys_proto::KeyType::MlDsa87 as i32,
++                data: key.to_bytes(),
++            },
+         }
+     }
+ }
+@@ -85,14 +93,22 @@
+         let key_type = keys_proto::KeyType::try_from(pubkey.r#type)
+             .map_err(|_| ParseError::UnknownKeyType(pubkey.r#type))?;
+ 
+-        if key_type == keys_proto::KeyType::Ed25519 {
+-            Ok(ed25519::PublicKey::try_from_bytes(&pubkey.data).map(PublicKey::Ed25519)?)
+-        } else {
+-            Err(ParseError::UnknownKeyType(key_type as i32))
++        match key_type {
++            keys_proto::KeyType::Ed25519 =>
++                Ok(ed25519::PublicKey::try_from_bytes(&pubkey.data).map(PublicKey::Ed25519)?),
++            keys_proto::KeyType::MlDsa87 =>
++                Ok(mldsa::PublicKey::try_from_bytes(&pubkey.data).map(PublicKey::MlDsa87)?),
++            _ => Err(ParseError::UnknownKeyType(key_type as i32)),
+         }
+     }
+ }
+ 
++impl From<mldsa::PublicKey> for PublicKey {
++    fn from(public_key: mldsa::PublicKey) -> Self {
++        PublicKey::MlDsa87(public_key)
++    }
++}
++
+ impl From<ed25519::PublicKey> for PublicKey {
+     fn from(public_key: ed25519::PublicKey) -> Self {
+         PublicKey::Ed25519(public_key)
+@@ -107,6 +123,8 @@
+     /// A public RSA key.
+     #[cfg(feature = "rsa")]
+     Rsa(rsa::PublicKey),
++    /// QUANTUM VAULT PATCH: a public ML-DSA-87 key.
++    MlDsa87(mldsa::PublicKey),
+ }
+ 
+ impl RemotePublicKey {
+@@ -121,6 +139,7 @@
+             Ed25519(pk) => pk.verify(msg, sig),
+             #[cfg(feature = "rsa")]
+             Rsa(pk) => pk.verify(msg, sig),
++            MlDsa87(pk) => pk.verify(msg, sig),
+         }
+     }
+ 
+@@ -148,6 +167,8 @@
+             #[cfg(feature = "rsa")]
+             keys_proto::KeyType::Rsa =>
+                 rsa::PublicKey::try_decode_x509(&pubkey.data).map(RemotePublicKey::Rsa),
++            keys_proto::KeyType::MlDsa87 =>
++                mldsa::PublicKey::try_from_bytes(&pubkey.data).map(RemotePublicKey::MlDsa87),
+             _ => Err(ParseError::UnknownKeyType(key_type as i32)),
+         }
+     }
+diff -ruN a/src/crypto/noise/mod.rs b/src/crypto/noise/mod.rs
+--- a/src/crypto/noise/mod.rs
++++ b/src/crypto/noise/mod.rs
+@@ -23,7 +23,11 @@
+ 
+ use crate::{
+     config::Role,
+-    crypto::{ed25519::Keypair, PublicKey, RemotePublicKey},
++    // QUANTUM VAULT PATCH: the local identity is ML-DSA-87.
++    crypto::{
++        mldsa::{IdentityRole, Keypair},
++        PublicKey,
++    },
+     error::{NegotiationError, ParseError},
+     PeerId,
+ };
+@@ -47,10 +51,11 @@
+ }
+ 
+ /// Noise parameters.
+-const NOISE_PARAMETERS: &str = "Noise_XX_25519_ChaChaPoly_SHA256";
+-
+-/// Prefix of static key signatures for domain separation.
+-pub(crate) const STATIC_KEY_DOMAIN: &str = "noise-libp2p-static-key:";
++///
++/// QUANTUM VAULT PATCH: `Noise_XXhfs_25519+QvKem768h_ChaChaPoly_SHA256`: X25519 plus the
++/// composite ML-KEM-768 + HQC-3 KEM of `qv-pq-p2p`. Peers speaking libp2p's
++/// `Noise_XX_25519_ChaChaPoly_SHA256` fail at the first message.
++const NOISE_PARAMETERS: &str = qv_pq_p2p::NOISE_PARAMS;
+ 
+ /// Maximum Noise message size.
+ const MAX_NOISE_MSG_LEN: usize = 65536;
+@@ -99,22 +104,20 @@
+ 
+ impl NoiseContext {
+     /// Assemble Noise payload and return [`NoiseContext`].
++    ///
++    /// QUANTUM VAULT PATCH: the handshake payloads no longer carry the identity: signing the
++    /// static X25519 key is not enough against a quantum attacker (who can recover its secret
++    /// and replay an old payload). The identity is exchanged after the handshake, signed over
++    /// the final handshake hash; see [`handshake`] and `docs/design/M2-pq-p2p.md` §4.2.
+     fn assemble(
+         noise: snow::HandshakeState,
+         keypair: snow::Keypair,
+-        id_keys: &Keypair,
+         role: Role,
+     ) -> Result<Self, NegotiationError> {
+-        let noise_payload = handshake_schema::NoiseHandshakePayload {
+-            identity_key: Some(PublicKey::Ed25519(id_keys.public()).to_protobuf_encoding()),
+-            identity_sig: Some(
+-                id_keys.sign(&[STATIC_KEY_DOMAIN.as_bytes(), keypair.public.as_ref()].concat()),
+-            ),
+-            ..Default::default()
+-        };
+-
+-        let mut payload = Vec::with_capacity(noise_payload.encoded_len());
+-        noise_payload.encode(&mut payload).map_err(ParseError::from)?;
++        let mut payload = Vec::new();
++        handshake_schema::NoiseHandshakePayload::default()
++            .encode(&mut payload)
++            .map_err(ParseError::from)?;
+ 
+         Ok(Self {
+             noise: NoiseState::Handshake(noise),
+@@ -124,7 +127,7 @@
+         })
+     }
+ 
+-    pub fn new(keypair: &Keypair, role: Role) -> Result<Self, NegotiationError> {
++    pub fn new(role: Role) -> Result<Self, NegotiationError> {
+         tracing::trace!(target: LOG_TARGET, ?role, "create new noise configuration");
+ 
+         let builder: Builder<'_> = Builder::with_resolver(
+@@ -135,77 +138,30 @@
+         let dh_keypair = builder.generate_keypair()?;
+         let static_key = &dh_keypair.private;
+ 
++        // QUANTUM VAULT PATCH: the wire version is bound into the handshake hash.
++        let builder = builder.local_private_key(static_key).prologue(qv_pq_p2p::PROTOCOL_VERSION);
+         let noise = match role {
+-            Role::Dialer => builder.local_private_key(static_key).build_initiator()?,
+-            Role::Listener => builder.local_private_key(static_key).build_responder()?,
++            Role::Dialer => builder.build_initiator()?,
++            Role::Listener => builder.build_responder()?,
+         };
+ 
+-        Self::assemble(noise, dh_keypair, keypair, role)
++        Self::assemble(noise, dh_keypair, role)
+     }
+ 
+     /// Create new [`NoiseContext`] with prologue.
++    ///
++    /// QUANTUM VAULT PATCH: WebRTC is disabled (DTLS uses classical ECDHE); the WebRTC Noise
++    /// handshake is refused instead of running with a classical identity signature.
+     #[cfg(feature = "webrtc")]
+-    pub fn with_prologue(id_keys: &Keypair, prologue: Vec<u8>) -> Result<Self, NegotiationError> {
+-        let noise: Builder<'_> = Builder::with_resolver(
+-            NOISE_PARAMETERS.parse().expect("qed; Valid noise pattern"),
+-            Box::new(protocol::Resolver),
+-        );
+-
+-        let keypair = noise.generate_keypair()?;
+-
+-        let noise = noise
+-            .local_private_key(&keypair.private)
+-            .prologue(&prologue)
+-            .build_initiator()?;
+-
+-        Self::assemble(noise, keypair, id_keys, Role::Dialer)
++    pub fn with_prologue(_id_keys: &Keypair, _prologue: Vec<u8>) -> Result<Self, NegotiationError> {
++        tracing::warn!(target: LOG_TARGET, "WebRTC Noise handshake refused: not post-quantum");
++        Err(NegotiationError::StateMismatch)
+     }
+ 
+-    /// Get remote peer ID from the received Noise payload and verify that the remote
+-    /// identity key has signed the remote Noise static key.
++    /// QUANTUM VAULT PATCH: WebRTC is disabled, see [`NoiseContext::with_prologue`].
+     #[cfg(feature = "webrtc")]
+-    pub fn get_remote_peer_id(&mut self, reply: &[u8]) -> Result<PeerId, NegotiationError> {
+-        if reply.len() < 2 {
+-            tracing::error!(target: LOG_TARGET, "reply too short to contain length prefix");
+-            return Err(NegotiationError::ParseError(ParseError::InvalidReplyLength));
+-        }
+-
+-        let (len_slice, reply) = reply.split_at(2);
+-        let len = u16::from_be_bytes(
+-            len_slice
+-                .try_into()
+-                .map_err(|_| NegotiationError::ParseError(ParseError::InvalidPublicKey))?,
+-        ) as usize;
+-
+-        let mut buffer = vec![0u8; len];
+-
+-        let NoiseState::Handshake(ref mut noise) = self.noise else {
+-            tracing::error!(target: LOG_TARGET, "invalid state to read the second handshake message");
+-            debug_assert!(false);
+-            return Err(NegotiationError::StateMismatch);
+-        };
+-
+-        let res = noise.read_message(reply, &mut buffer)?;
+-        buffer.truncate(res);
+-
+-        let payload = handshake_schema::NoiseHandshakePayload::decode(buffer.as_slice())
+-            .map_err(|err| NegotiationError::ParseError(err.into()))?;
+-
+-        parse_and_verify_peer_id(payload, self.get_handshake_dh_remote_pubkey()?)
+-    }
+-
+-    /// Parse and verify a **decrypted** WebRTC Noise identity payload: the tail of
+-    /// [`NoiseContext::get_remote_peer_id()`] after `snow` decrypts. Exposed so a fuzzer can drive
+-    /// the protobuf/pubkey/signature parsing directly, without first producing valid ciphertext.
+-    #[cfg(feature = "fuzz")]
+-    pub fn fuzz_parse_handshake_payload(
+-        payload: &[u8],
+-        dh_remote_pubkey: &[u8],
+-    ) -> Result<PeerId, NegotiationError> {
+-        let payload = handshake_schema::NoiseHandshakePayload::decode(payload)
+-            .map_err(|err| NegotiationError::ParseError(err.into()))?;
+-
+-        parse_and_verify_peer_id(payload, dh_remote_pubkey)
++    pub fn get_remote_peer_id(&mut self, _reply: &[u8]) -> Result<PeerId, NegotiationError> {
++        Err(NegotiationError::StateMismatch)
+     }
+ 
+     /// Get first message.
+@@ -222,7 +178,8 @@
+                     return Err(NegotiationError::StateMismatch);
+                 };
+ 
+-                let mut buffer = vec![0u8; 256];
++                // QUANTUM VAULT PATCH: the first message carries the KEM public key (5.7 KB).
++                let mut buffer = vec![0u8; MAX_NOISE_MSG_LEN];
+                 let nwritten = noise.write_message(&[], &mut buffer)?;
+                 buffer.truncate(nwritten);
+ 
+@@ -248,7 +205,8 @@
+             return Err(NegotiationError::StateMismatch);
+         };
+ 
+-        let mut buffer = vec![0u8; 2048];
++        // QUANTUM VAULT PATCH: the responder's message carries the KEM ciphertext (10 KB).
++        let mut buffer = vec![0u8; MAX_NOISE_MSG_LEN];
+         let nwritten = noise.write_message(&self.payload, &mut buffer)?;
+         buffer.truncate(nwritten);
+ 
+@@ -259,47 +217,6 @@
+         Ok(size)
+     }
+ 
+-    /// Build a WebRTC Noise responder with a prologue. Fuzz-only: litep2p is listen-only and never
+-    /// runs the responder in production, so this lets a fuzz client complete the handshake. Mirrors
+-    /// [`NoiseContext::with_prologue`] with `build_responder()`; `assemble` still signs the
+-    /// payload.
+-    #[cfg(all(feature = "webrtc", feature = "fuzz"))]
+-    pub fn with_prologue_responder(
+-        id_keys: &Keypair,
+-        prologue: Vec<u8>,
+-    ) -> Result<Self, NegotiationError> {
+-        let noise: Builder<'_> = Builder::with_resolver(
+-            NOISE_PARAMETERS.parse().expect("qed; Valid noise pattern"),
+-            Box::new(protocol::Resolver),
+-        );
+-
+-        let keypair = noise.generate_keypair()?;
+-
+-        let noise = noise
+-            .local_private_key(&keypair.private)
+-            .prologue(&prologue)
+-            .build_responder()?;
+-
+-        Self::assemble(noise, keypair, id_keys, Role::Listener)
+-    }
+-
+-    /// Read the initiator's first message (2-byte length-prefixed) so the responder can reply with
+-    /// [`NoiseContext::second_message`]. Fuzz-only.
+-    #[cfg(all(feature = "webrtc", feature = "fuzz"))]
+-    pub fn read_first_message(&mut self, message: &[u8]) -> Result<(), NegotiationError> {
+-        if message.len() < 2 {
+-            return Err(NegotiationError::ParseError(ParseError::InvalidReplyLength));
+-        }
+-
+-        let NoiseState::Handshake(ref mut noise) = self.noise else {
+-            return Err(NegotiationError::StateMismatch);
+-        };
+-
+-        let mut buffer = vec![0u8; MAX_NOISE_MSG_LEN];
+-        noise.read_message(&message[2..], &mut buffer)?;
+-        Ok(())
+-    }
+-
+     /// Read handshake message.
+     async fn read_handshake_message<T: AsyncRead + AsyncWrite + Unpin>(
+         &mut self,
+@@ -342,6 +259,46 @@
+         }
+     }
+ 
++    /// QUANTUM VAULT PATCH: the final handshake hash, which the identity frames sign.
++    fn handshake_hash(&self) -> Result<Vec<u8>, NegotiationError> {
++        let NoiseState::Handshake(ref noise) = self.noise else {
++            return Err(NegotiationError::StateMismatch);
++        };
++        Ok(noise.get_handshake_hash().to_vec())
++    }
++
++    /// QUANTUM VAULT PATCH: send one transport frame (`u16` length ‖ ciphertext), the same
++    /// framing as [`NoiseSocket`], before the socket takes over the transport state.
++    async fn write_transport_frame<T: AsyncWrite + Unpin>(
++        &mut self,
++        io: &mut T,
++        plaintext: &[u8],
++    ) -> Result<(), NegotiationError> {
++        let mut out = vec![0u8; plaintext.len() + NOISE_EXTRA_ENCRYPT_SPACE];
++        let n = self.write_message(plaintext, &mut out)?;
++        let len = u16::try_from(n).map_err(|_| NegotiationError::StateMismatch)?;
++        io.write_all(&len.to_be_bytes()).await?;
++        io.write_all(&out[..n]).await?;
++        io.flush().await?;
++        Ok(())
++    }
++
++    /// QUANTUM VAULT PATCH: read one transport frame, see [`Self::write_transport_frame`].
++    async fn read_transport_frame<T: AsyncRead + Unpin>(
++        &mut self,
++        io: &mut T,
++    ) -> Result<Vec<u8>, NegotiationError> {
++        let mut len = [0u8; 2];
++        io.read_exact(&mut len).await?;
++        let mut message = vec![0u8; u16::from_be_bytes(len) as usize];
++        io.read_exact(&mut message).await?;
++        let mut out = vec![0u8; message.len()];
++        let n = self.read_message(&message, &mut out)?;
++        out.truncate(n);
++        Ok(out)
++    }
++
++    #[allow(dead_code)]
+     fn get_handshake_dh_remote_pubkey(&self) -> Result<&[u8], NegotiationError> {
+         let NoiseState::Handshake(ref noise) = self.noise else {
+             tracing::error!(target: LOG_TARGET, "invalid state to get remote public key");
+@@ -849,34 +806,27 @@
+     }
+ }
+ 
+-/// Parse the `PeerId` from received `NoiseHandshakePayload` and verify the payload signature.
+-fn parse_and_verify_peer_id(
+-    payload: handshake_schema::NoiseHandshakePayload,
+-    dh_remote_pubkey: &[u8],
++/// QUANTUM VAULT PATCH: verify the remote identity frame and derive its `PeerId`.
++///
++/// Replaces upstream's `parse_and_verify_peer_id` (Ed25519 signature over the static X25519
++/// key). Only ML-DSA-87 identities are accepted; Ed25519 peers are rejected.
++fn verify_remote_identity(
++    frame: &[u8],
++    remote_role: IdentityRole,
++    handshake_hash: &[u8],
+ ) -> Result<PeerId, NegotiationError> {
+-    let identity = payload.identity_key.ok_or(NegotiationError::PeerIdMissing)?;
+-    let remote_public_key = RemotePublicKey::from_protobuf_encoding(&identity)?;
+-    let remote_key_signature =
+-        payload.identity_sig.ok_or(NegotiationError::BadSignature).inspect_err(|_err| {
+-            tracing::debug!(target: LOG_TARGET, "payload without signature");
++    let identity = qv_pq_p2p::identity::verify_frame(frame, remote_role, handshake_hash)
++        .map_err(|error| {
++            tracing::debug!(target: LOG_TARGET, ?error, "remote identity frame rejected");
++            match error {
++                qv_pq_p2p::Error::BadSignature => NegotiationError::BadSignature,
++                qv_pq_p2p::Error::UnsupportedKeyType(t) =>
++                    NegotiationError::ParseError(ParseError::UnknownKeyType(t as i32)),
++                _ => NegotiationError::ParseError(ParseError::InvalidData),
++            }
+         })?;
+-
+-    let peer_id = PeerId::from_public_key_protobuf(&identity);
+-
+-    if !remote_public_key.verify(
+-        &[STATIC_KEY_DOMAIN.as_bytes(), dh_remote_pubkey].concat(),
+-        &remote_key_signature,
+-    ) {
+-        tracing::debug!(
+-            target: LOG_TARGET,
+-            ?peer_id,
+-            "failed to verify remote public key signature"
+-        );
+-
+-        return Err(NegotiationError::BadSignature);
+-    }
+-
+-    Ok(peer_id)
++    let public = crate::crypto::mldsa::PublicKey::try_from_bytes(&identity.public_key)?;
++    Ok(PeerId::from_public_key(&PublicKey::MlDsa87(public)))
+ }
+ 
+ /// The type of the transport used for the crypto/noise protocol.
+@@ -902,55 +852,55 @@
+     let handle_handshake = async move {
+         tracing::debug!(target: LOG_TARGET, ?role, ?ty, "start noise handshake");
+ 
+-        let mut noise = NoiseContext::new(keypair, role)?;
+-        let payload = match role {
++        // QUANTUM VAULT PATCH: Noise XXhfs (X25519 + ML-KEM-768 + HQC-3), then one identity
++        // frame per side, signed with ML-DSA-87 over the final handshake hash.
++        let mut noise = NoiseContext::new(role)?;
++        match role {
+             Role::Dialer => {
+-                // write initial message
++                // -> e, e1
+                 let first_message = noise.first_message(Role::Dialer)?;
+                 io.write_all(&first_message).await?;
+                 io.flush().await?;
+ 
+-                // read back response which contains the remote peer id
+-                let message = noise.read_handshake_message(&mut io).await?;
+-                // Decode the remote identity message.
+-                let payload = handshake_schema::NoiseHandshakePayload::decode(message)
+-                .map_err(ParseError::from)
+-                .map_err(|err| {
+-                    tracing::error!(target: LOG_TARGET, ?err, ?ty, "failed to decode remote identity message");
+-                    err
+-                })?;
++                // <- e, ee, ekem1, s, es
++                let _ = noise.read_handshake_message(&mut io).await?;
+ 
+-                // send the final message which contains local peer id
++                // -> s, se
+                 let second_message = noise.second_message()?;
+                 io.write_all(&second_message).await?;
+                 io.flush().await?;
+-
+-                payload
+             }
+             Role::Listener => {
+-                // read remote's first message
+                 let _ = noise.read_handshake_message(&mut io).await?;
+ 
+-                // send local peer id.
+                 let second_message = noise.second_message()?;
+                 io.write_all(&second_message).await?;
+                 io.flush().await?;
+ 
+-                // read remote's second message which contains their peer id
+-                let message = noise.read_handshake_message(&mut io).await?;
+-                // Decode the remote identity message.
+-                handshake_schema::NoiseHandshakePayload::decode(message)
+-                    .map_err(ParseError::from)?
++                let _ = noise.read_handshake_message(&mut io).await?;
+             }
++        }
++
++        let handshake_hash = noise.handshake_hash()?;
++        let mut noise = noise.into_transport()?;
++
++        let (local_role, remote_role) = match role {
++            Role::Dialer => (IdentityRole::Initiator, IdentityRole::Responder),
++            Role::Listener => (IdentityRole::Responder, IdentityRole::Initiator),
+         };
++        let frame = keypair
++            .identity_frame(local_role, &handshake_hash)
++            .map_err(|_| NegotiationError::StateMismatch)?;
++        noise.write_transport_frame(&mut io, &frame).await?;
++        let remote_frame = noise.read_transport_frame(&mut io).await?;
++        let peer = verify_remote_identity(&remote_frame, remote_role, &handshake_hash)?;
+ 
+-        let dh_remote_pubkey = noise.get_handshake_dh_remote_pubkey()?;
+-        let peer = parse_and_verify_peer_id(payload, dh_remote_pubkey)?;
++        tracing::trace!(target: LOG_TARGET, ?role, ?ty, ?peer, "post-quantum handshake complete");
+ 
+         Ok((
+             NoiseSocket::new(
+                 io,
+-                noise.into_transport()?,
++                noise,
+                 max_read_ahead_factor,
+                 max_write_buffer_size,
+                 peer,
+@@ -1044,94 +994,138 @@
+         assert_eq!(std::str::from_utf8(&buf[..sent]), Ok("hello, world"));
+     }
+ 
+-    #[test]
+-    fn invalid_peer_id_schema() {
+-        let payload = handshake_schema::NoiseHandshakePayload {
+-            identity_key: Some(vec![1, 2, 3, 4]),
+-            identity_sig: None,
+-            extensions: None,
+-        };
+-        match parse_and_verify_peer_id(payload, &[0]).unwrap_err() {
+-            NegotiationError::ParseError(_) => {}
+-            _ => panic!("invalid error"),
+-        }
++    /// QUANTUM VAULT PATCH: connect two TCP sockets and box them as handshake transports.
++    async fn tcp_pair() -> (
++        impl AsyncRead + AsyncWrite + Unpin,
++        impl AsyncRead + AsyncWrite + Unpin,
++    ) {
++        let listener = TcpListener::bind("[::1]:0".parse::<SocketAddr>().unwrap()).await.unwrap();
++        let (stream1, stream2) = tokio::join!(
++            TcpStream::connect(listener.local_addr().unwrap()),
++            listener.accept()
++        );
++        let io1 = TokioAsyncReadCompatExt::compat(stream1.unwrap()).into_inner();
++        let io2 = TokioAsyncReadCompatExt::compat(stream2.unwrap().0).into_inner();
++        (
++            Box::new(TokioAsyncWriteCompatExt::compat_write(io1)),
++            Box::new(TokioAsyncWriteCompatExt::compat_write(io2)),
++        )
+     }
+ 
+-    /// Run the remote (responder) side of a WebRTC Noise handshake up to the second message,
+-    /// with `identity_sig` produced by `sign(responder_id_keys, responder_noise_static_pub)`.
+-    ///
+-    /// Returns the local dialer context, the responder's identity keypair and the raw reply
+-    /// to be passed to [`NoiseContext::get_remote_peer_id()`].
+-    #[cfg(feature = "webrtc")]
+-    fn webrtc_handshake_reply(
+-        sign: impl FnOnce(&Keypair, &[u8]) -> Vec<u8>,
+-    ) -> (NoiseContext, Keypair, Vec<u8>) {
+-        let dialer_id_keys = Keypair::generate();
+-        let responder_id_keys = Keypair::generate();
+-        let prologue = b"libp2p-webrtc-noise:prologue".to_vec();
+-
+-        let mut dialer = NoiseContext::with_prologue(&dialer_id_keys, prologue.clone()).unwrap();
++    /// QUANTUM VAULT PATCH: PeerIds are SHA-256 multihashes of ML-DSA-87 keys.
++    #[test]
++    fn peer_ids_are_post_quantum() {
++        let keypair = Keypair::generate();
++        let peer = PeerId::from_public_key(&keypair.public().into());
++        assert_eq!(peer, keypair.public().to_peer_id());
++        assert!(peer.to_base58().starts_with("Qm"), "{peer}");
++        let enc = PublicKey::from(keypair.public()).to_protobuf_encoding();
++        let decoded = crate::crypto::RemotePublicKey::from_protobuf_encoding(&enc).unwrap();
++        assert!(matches!(decoded, crate::crypto::RemotePublicKey::MlDsa87(_)));
++        let sig = keypair.sign(b"record");
++        assert!(decoded.verify(b"record", &sig));
++        assert!(!decoded.verify(b"other", &sig));
++    }
+ 
+-        let builder: Builder<'_> = Builder::with_resolver(
+-            NOISE_PARAMETERS.parse().expect("qed; Valid noise pattern"),
++    /// QUANTUM VAULT PATCH: a libp2p peer speaking classical `Noise_XX_25519_ChaChaPoly_SHA256`
++    /// cannot complete the handshake.
++    #[tokio::test]
++    async fn classical_noise_peer_is_rejected() {
++        let (mut io1, io2) = tcp_pair().await;
++        let listener = tokio::spawn(async move {
++            handshake(
++                io2,
++                &Keypair::generate(),
++                Role::Listener,
++                MAX_READ_AHEAD_FACTOR,
++                MAX_WRITE_BUFFER_SIZE,
++                std::time::Duration::from_secs(5),
++                HandshakeTransport::Tcp,
++            )
++            .await
++            .map(|(_, peer)| peer)
++        });
++
++        // Upstream litep2p / rust-libp2p initiator: -> e (32 bytes).
++        let mut classic = snow::Builder::with_resolver(
++            "Noise_XX_25519_ChaChaPoly_SHA256".parse().unwrap(),
+             Box::new(protocol::Resolver),
+         );
+-        let dh_keypair = builder.generate_keypair().unwrap();
+-        let mut responder = builder
+-            .local_private_key(&dh_keypair.private)
+-            .prologue(&prologue)
+-            .build_responder()
+-            .unwrap();
+-
+-        let first_message = dialer.first_message(Role::Dialer).unwrap();
+-        let mut buffer = vec![0u8; 256];
+-        responder.read_message(&first_message[2..], &mut buffer).unwrap();
+-
+-        let payload = handshake_schema::NoiseHandshakePayload {
+-            identity_key: Some(
+-                PublicKey::Ed25519(responder_id_keys.public()).to_protobuf_encoding(),
+-            ),
+-            identity_sig: Some(sign(&responder_id_keys, &dh_keypair.public)),
+-            ..Default::default()
+-        };
+-        let mut payload_buf = Vec::with_capacity(payload.encoded_len());
+-        payload.encode(&mut payload_buf).unwrap();
+-
+-        let mut message = vec![0u8; 2048];
+-        let nwritten = responder.write_message(&payload_buf, &mut message).unwrap();
+-        message.truncate(nwritten);
+-
+-        let mut reply = (nwritten as u16).to_be_bytes().to_vec();
+-        reply.extend_from_slice(&message);
++        let static_key = classic.generate_keypair().unwrap().private;
++        classic = classic.local_private_key(&static_key);
++        let mut initiator = classic.build_initiator().unwrap();
++        let mut buf = vec![0u8; 1024];
++        let n = initiator.write_message(&[], &mut buf).unwrap();
++        io1.write_all(&(n as u16).to_be_bytes()).await.unwrap();
++        io1.write_all(&buf[..n]).await.unwrap();
++        io1.flush().await.unwrap();
+ 
+-        (dialer, responder_id_keys, reply)
++        assert!(listener.await.unwrap().is_err());
+     }
+ 
+-    #[cfg(feature = "webrtc")]
+-    #[test]
+-    fn webrtc_handshake_verifies_identity_signature() {
+-        let (mut dialer, responder_id_keys, reply) =
+-            webrtc_handshake_reply(|id_keys, noise_static_pub| {
+-                id_keys.sign(&[STATIC_KEY_DOMAIN.as_bytes(), noise_static_pub].concat())
+-            });
+-
+-        let peer = dialer.get_remote_peer_id(&reply).unwrap();
+-        assert_eq!(
+-            peer,
+-            PeerId::from_public_key(&responder_id_keys.public().into())
+-        );
+-    }
++    /// QUANTUM VAULT PATCH: a man in the middle that flips one bit of the responder's
++    /// KEM ciphertext breaks the handshake (both KEM halves feed the session key).
++    #[tokio::test]
++    async fn tampered_kem_ciphertext_breaks_the_handshake() {
++        let (dialer_io, mut mitm_dialer_side) = tcp_pair().await;
++        let (mut mitm_listener_side, listener_io) = tcp_pair().await;
+ 
+-    #[cfg(feature = "webrtc")]
+-    #[test]
+-    fn webrtc_handshake_rejects_bad_identity_signature() {
+-        let (mut dialer, _responder_id_keys, reply) =
+-            webrtc_handshake_reply(|id_keys, _noise_static_pub| id_keys.sign(b"wrong data"));
+-
+-        match dialer.get_remote_peer_id(&reply).unwrap_err() {
+-            NegotiationError::BadSignature => {}
+-            error => panic!("invalid error: {error:?}"),
++        let listener = tokio::spawn(async move {
++            handshake(
++                listener_io,
++                &Keypair::generate(),
++                Role::Listener,
++                MAX_READ_AHEAD_FACTOR,
++                MAX_WRITE_BUFFER_SIZE,
++                std::time::Duration::from_secs(5),
++                HandshakeTransport::Tcp,
++            )
++            .await
++            .map(|(_, peer)| peer)
++        });
++        let dialer = tokio::spawn(async move {
++            handshake(
++                dialer_io,
++                &Keypair::generate(),
++                Role::Dialer,
++                MAX_READ_AHEAD_FACTOR,
++                MAX_WRITE_BUFFER_SIZE,
++                std::time::Duration::from_secs(5),
++                HandshakeTransport::Tcp,
++            )
++            .await
++            .map(|(_, peer)| peer)
++        });
++
++        async fn relay_frame(
++            from: &mut (impl AsyncRead + Unpin),
++            to: &mut (impl AsyncWrite + Unpin),
++            flip: Option<usize>,
++        ) -> std::io::Result<usize> {
++            let mut len = [0u8; 2];
++            from.read_exact(&mut len).await?;
++            let mut msg = vec![0u8; u16::from_be_bytes(len) as usize];
++            from.read_exact(&mut msg).await?;
++            if let Some(pos) = flip {
++                msg[pos] ^= 1;
++            }
++            to.write_all(&len).await?;
++            to.write_all(&msg).await?;
++            to.flush().await?;
++            Ok(msg.len())
+         }
++
++        // msg 1 unchanged; msg 2: flip a bit inside the HQC part of `ekem1`
++        // (e = 32 bytes, then ML-KEM ct 1088, then HQC ct).
++        let n1 = relay_frame(&mut mitm_dialer_side, &mut mitm_listener_side, None).await.unwrap();
++        assert_eq!(n1, 32 + qv_pq_p2p::kem::PUBLIC_KEY_LEN);
++        let _ = relay_frame(&mut mitm_listener_side, &mut mitm_dialer_side, Some(32 + 1088 + 500))
++            .await;
++        drop(mitm_dialer_side);
++        drop(mitm_listener_side);
++
++        assert!(dialer.await.unwrap().is_err());
++        assert!(listener.await.unwrap().is_err());
+     }
+ 
+     /// Mock IO that returns Pending on first write, then Ready on subsequent writes
+diff -ruN a/src/crypto/noise/protocol.rs b/src/crypto/noise/protocol.rs
+--- a/src/crypto/noise/protocol.rs
++++ b/src/crypto/noise/protocol.rs
+@@ -96,6 +96,75 @@
+     ) -> Option<Box<dyn snow::types::Cipher>> {
+         snow::resolvers::RingResolver.resolve_cipher(choice)
+     }
++
++    /// QUANTUM VAULT PATCH: the composite ML-KEM-768 + HQC-3 KEM of `qv-pq-p2p`.
++    fn resolve_kem(&self, choice: &snow::params::KemChoice) -> Option<Box<dyn snow::types::Kem>> {
++        match choice {
++            snow::params::KemChoice::QvKem768h => Some(Box::new(QvKem::default())),
++            _ => None,
++        }
++    }
++}
++
++/// QUANTUM VAULT PATCH: `snow::types::Kem` adapter for `qv_pq_p2p::kem` (one ephemeral key
++/// pair per handshake).
++#[derive(Default)]
++struct QvKem {
++    secret: Option<qv_pq_p2p::kem::KemSecretKey>,
++}
++
++impl snow::types::Kem for QvKem {
++    fn name(&self) -> &'static str {
++        qv_pq_p2p::kem::KEM_NAME
++    }
++
++    fn pub_len(&self) -> usize {
++        qv_pq_p2p::kem::PUBLIC_KEY_LEN
++    }
++
++    fn ciphertext_len(&self) -> usize {
++        qv_pq_p2p::kem::CIPHERTEXT_LEN
++    }
++
++    fn shared_secret_len(&self) -> usize {
++        qv_pq_p2p::kem::SHARED_SECRET_LEN
++    }
++
++    fn generate(&mut self, rng: &mut dyn snow::types::Random) {
++        let mut seed = zeroize::Zeroizing::new([0u8; qv_pq_p2p::kem::KEYGEN_SEED_LEN]);
++        rng.fill_bytes(seed.as_mut());
++        self.secret = Some(qv_pq_p2p::kem::KemSecretKey::from_seed(&seed));
++    }
++
++    fn pubkey(&self) -> &[u8] {
++        self.secret.as_ref().map(|sk| sk.public_key()).unwrap_or(&[])
++    }
++
++    fn encapsulate(
++        &self,
++        pubkey: &[u8],
++        shared_secret_out: &mut [u8],
++        ciphertext_out: &mut [u8],
++    ) -> Result<(usize, usize), ()> {
++        let (ciphertext, shared_secret) = qv_pq_p2p::kem::encapsulate(pubkey).map_err(|_| ())?;
++        let (ss_len, ct_len) = (shared_secret.len(), ciphertext.len());
++        if shared_secret_out.len() < ss_len || ciphertext_out.len() < ct_len {
++            return Err(());
++        }
++        shared_secret_out[..ss_len].copy_from_slice(shared_secret.as_ref());
++        ciphertext_out[..ct_len].copy_from_slice(&ciphertext);
++        Ok((ss_len, ct_len))
++    }
++
++    fn decapsulate(&self, ciphertext: &[u8], shared_secret_out: &mut [u8]) -> Result<usize, ()> {
++        let secret = self.secret.as_ref().ok_or(())?;
++        let shared_secret = secret.decapsulate(ciphertext).map_err(|_| ())?;
++        if shared_secret_out.len() < shared_secret.len() {
++            return Err(());
++        }
++        shared_secret_out[..shared_secret.len()].copy_from_slice(shared_secret.as_ref());
++        Ok(shared_secret.len())
++    }
+ }
+ 
+ /// Wrapper around a CSPRNG to implement `snow::Random` trait for.
+diff -ruN a/src/peer_id.rs b/src/peer_id.rs
+--- a/src/peer_id.rs
++++ b/src/peer_id.rs
+@@ -306,7 +306,7 @@
+ #[cfg(test)]
+ mod tests {
+     use super::{ParseError, MAX_INLINE_KEY_LENGTH, MULTIHASH_IDENTITY_CODE};
+-    use crate::{crypto::ed25519::Keypair, PeerId};
++    use crate::{crypto::mldsa::Keypair, PeerId};
+     use multiaddr::{Multiaddr, Protocol};
+     use multihash::Multihash;
+     use multihash_codetable::Code;
+diff -ruN a/src/protocol/libp2p/identify.rs b/src/protocol/libp2p/identify.rs
+--- a/src/protocol/libp2p/identify.rs
++++ b/src/protocol/libp2p/identify.rs
+@@ -467,8 +467,8 @@
+         let (identify_config, identify) =
+             Config::new("1.0.0".to_string(), Some("litep2p/1.0.0".to_string()));
+ 
+-        let keypair = crate::crypto::ed25519::Keypair::generate();
+-        let peer = PeerId::from_public_key(&crate::crypto::PublicKey::Ed25519(keypair.public()));
++        let keypair = crate::crypto::mldsa::Keypair::generate();
++        let peer = PeerId::from_public_key(&crate::crypto::PublicKey::MlDsa87(keypair.public()));
+         let config = ConfigBuilder::new()
+             .with_keypair(keypair)
+             .with_tcp(TcpConfig {
+diff -ruN a/src/schema/keys.proto b/src/schema/keys.proto
+--- a/src/schema/keys.proto
++++ b/src/schema/keys.proto
+@@ -7,6 +7,8 @@
+   Ed25519 = 1;
+   Secp256k1 = 2;
+   ECDSA = 3;
++  // QUANTUM VAULT PATCH: ML-DSA-87 node identity (private value).
++  MlDsa87 = 81;
+ }
+ 
+ message PublicKey {
+diff -ruN a/src/transport/manager/handle.rs b/src/transport/manager/handle.rs
+--- a/src/transport/manager/handle.rs
++++ b/src/transport/manager/handle.rs
+@@ -20,7 +20,7 @@
+ 
+ use crate::{
+     addresses::PublicAddresses,
+-    crypto::ed25519::Keypair,
++    crypto::mldsa::Keypair,
+     error::ImmediateDialError,
+     executor::Executor,
+     protocol::ProtocolSet,
+diff -ruN a/src/transport/manager/mod.rs b/src/transport/manager/mod.rs
+--- a/src/transport/manager/mod.rs
++++ b/src/transport/manager/mod.rs
+@@ -21,7 +21,7 @@
+ use crate::{
+     addresses::PublicAddresses,
+     codec::ProtocolCodec,
+-    crypto::ed25519::Keypair,
++    crypto::mldsa::Keypair,
+     error::{AddressError, DialError, Error},
+     executor::Executor,
+     protocol::{InnerTransportEvent, TransportService},
+@@ -1496,7 +1496,7 @@
+ 
+     use super::*;
+     use crate::{
+-        crypto::ed25519::Keypair,
++        crypto::mldsa::Keypair,
+         executor::DefaultExecutor,
+         transport::{dummy::DummyTransport, KEEP_ALIVE_TIMEOUT},
+     };
+diff -ruN a/src/transport/tcp/connection.rs b/src/transport/tcp/connection.rs
+--- a/src/transport/tcp/connection.rs
++++ b/src/transport/tcp/connection.rs
+@@ -21,7 +21,7 @@
+ use crate::{
+     config::Role,
+     crypto::{
+-        ed25519::Keypair,
++        mldsa::Keypair,
+         noise::{self, NoiseSocket},
+     },
+     error::{NegotiationError, SubstreamError},
+diff -ruN a/src/transport/tcp/mod.rs b/src/transport/tcp/mod.rs
+--- a/src/transport/tcp/mod.rs
++++ b/src/transport/tcp/mod.rs
+@@ -718,7 +718,7 @@
+     use super::*;
+     use crate::{
+         codec::ProtocolCodec,
+-        crypto::ed25519::Keypair,
++        crypto::mldsa::Keypair,
+         executor::DefaultExecutor,
+         protocol::SubstreamKeepAlive,
+         transport::manager::{
+diff -ruN a/src/transport/webrtc/opening.rs b/src/transport/webrtc/opening.rs
+--- a/src/transport/webrtc/opening.rs
++++ b/src/transport/webrtc/opening.rs
+@@ -22,7 +22,7 @@
+ 
+ use crate::{
+     config::Role,
+-    crypto::{ed25519::Keypair, noise::NoiseContext},
++    crypto::{mldsa::Keypair, noise::NoiseContext},
+     transport::{
+         webrtc::{
+             socket::WebRtcSocket,
+diff -ruN a/src/transport/websocket/connection.rs b/src/transport/websocket/connection.rs
+--- a/src/transport/websocket/connection.rs
++++ b/src/transport/websocket/connection.rs
+@@ -21,7 +21,7 @@
+ use crate::{
+     config::Role,
+     crypto::{
+-        ed25519::Keypair,
++        mldsa::Keypair,
+         noise::{self, NoiseSocket},
+     },
+     error::{NegotiationError, SubstreamError},

@@ -52,9 +52,13 @@ jobs:
         run: cargo fetch && scripts/check-vendor.sh
       - name: Runtime end-to-end tests (native)
         run: SKIP_WASM_BUILD=1 cargo test -p qv-runtime -p qv-node
+      - name: Post-quantum P2P handshake (two litep2p nodes)
+        run: SKIP_WASM_BUILD=1 cargo test -p qv-p2p-tests
       - name: Node build with Wasm runtime
         run: cargo build --release -p qv-node
       - name: Smoke test
         run: |
           ./target/release/qv-node pq-account --suri //Alice
           ./target/release/qv-node build-spec --chain dev > /dev/null
+          test "$(./target/release/qv-node p2p-peer-id --node-key 0000000000000000000000000000000000000000000000000000000000000001)" = \
+               "PeerId: QmagHpu3sArG47y8397JRZdiiXQpMiiTHaeThqMEYqSsrV"

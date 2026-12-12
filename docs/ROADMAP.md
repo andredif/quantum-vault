@@ -83,8 +83,11 @@ Step 4: post-quantum P2P (design: [`docs/design/M2-pq-p2p.md`](design/M2-pq-p2p.
 - [x] Spike: Noise `XXhfs` + composite KEM in snow; HQC library choice (`hqc-kem`); sizes and timings
 - [x] `crates/pq-p2p`: composite KEM ML-KEM-768 + HQC-3 with combiner, ML-DSA-87 identity frames
       bound to the final handshake hash, `Qm…` PeerIds; 17 tests incl. replay/reflection and a wire KAT
-- [ ] Vendor snow + litep2p: `XXhfs` handshake, identity frames, Ed25519 peers rejected, WebRTC off
-- [ ] Vendor sc-network: ML-DSA node key, `p2p-peer-id` tool, two-node live test
+- [x] Vendor snow + litep2p: `XXhfs` handshake, identity frames, Ed25519 peers rejected, WebRTC off
+- [x] Vendor sc-network: ML-DSA node key, WebRTC addresses refused; `qv-node p2p-peer-id`
+- [x] `crates/p2p-tests`: two litep2p nodes over TCP and WebSocket (ML-DSA PeerIds, ping), classical
+      libp2p peer rejected, tampered handshake fails, wrong PeerId → `PeerIdMismatch`
+- [ ] Live test: two-validator `local` chain connects, produces and finalises over the PQ transport
 - [ ] HQC: freeze when FIPS 207 is final (bump `qv-p2p/1` if parameters change)
 - [ ] 4-node local testnet in Docker
 

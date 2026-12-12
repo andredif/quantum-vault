@@ -1,30 +1,68 @@
 #!/usr/bin/env bash
-# Verify that the vendored, post-quantum sp-consensus-grandpa is the one in use
-# and that it is exactly upstream + our patch. See vendor/README.md.
+# Verify that every vendored, post-quantum crate is the one in use and that it is
+# exactly upstream + our patch. See vendor/README.md.
+#
+#   scripts/check-vendor.sh          check (CI)
+#   scripts/check-vendor.sh --regen  rewrite vendor/<crate>.patch from vendor/<crate>/
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-UPSTREAM_VERSION="32.0.0"
+# crate  upstream-version
+CRATES="
+sp-consensus-grandpa 32.0.0
+snow 0.9.7
+litep2p 0.17.0
+sc-network 0.62.0
+"
+# Files of the published package that are kept in vendor/ (the rest is tests,
+# benches, examples and docs, not needed to build the crate).
+KEEP='^(src|build\.rs|res|Cargo\.toml|LICENSE.*|README\.md)$'
+
 fail() { echo "check-vendor: $*" >&2; exit 1; }
+regen=0; [ "${1:-}" = "--regen" ] && regen=1
+registry="${CARGO_HOME:-$HOME/.cargo}/registry/src"
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 
-# 1. Only the patched (path) copy may be in the lockfile.
-entries=$(grep -c '^name = "sp-consensus-grandpa"$' Cargo.lock || true)
-[ "$entries" = "1" ] || fail "expected 1 sp-consensus-grandpa in Cargo.lock, found $entries (patch ignored?)"
-block=$(grep -A3 '^name = "sp-consensus-grandpa"$' Cargo.lock)
-echo "$block" | grep -q "version = \"$UPSTREAM_VERSION\"" || fail "sp-consensus-grandpa is not $UPSTREAM_VERSION"
-if echo "$block" | grep -q '^source = '; then
-  fail "sp-consensus-grandpa comes from a registry, not vendor/ (patch not applied)"
-fi
+# Upstream package, trimmed like vendor/<crate>/ (plus the reference manifest).
+upstream_tree() { # crate version dest
+  local src; src=$(ls -d "$registry"/*/"$1-$2" 2>/dev/null | head -1 || true)
+  [ -n "$src" ] || return 1
+  mkdir -p "$3"
+  for f in "$src"/* "$src"/.[!.]*; do
+    [ -e "$f" ] || continue
+    b=$(basename "$f")
+    if [[ "$b" =~ $KEEP ]]; then cp -r "$f" "$3/"; fi
+  done
+  cp "$src/Cargo.toml" "$3/Cargo.toml.upstream-orig"
+}
 
-# 2. vendor/ = upstream + patch (needs the upstream package in the cargo cache).
-upstream=$(ls -d "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/sp-consensus-grandpa-$UPSTREAM_VERSION 2>/dev/null | head -1 || true)
-if [ -n "$upstream" ]; then
-  tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-  cp -r "$upstream/src" "$upstream/Cargo.toml" "$tmp/"
-  patch -s -p1 -d "$tmp" < vendor/sp-consensus-grandpa.patch
-  diff -r "$tmp/src" vendor/sp-consensus-grandpa/src > /dev/null || fail "vendored src differs from upstream + patch"
-  diff "$tmp/Cargo.toml" vendor/sp-consensus-grandpa/Cargo.toml > /dev/null || fail "vendored Cargo.toml differs from upstream + patch"
-  echo "check-vendor: OK (sp-consensus-grandpa $UPSTREAM_VERSION + patch)"
-else
-  echo "check-vendor: lockfile OK; upstream $UPSTREAM_VERSION not in cargo cache, skipped content check (run 'cargo fetch')"
-fi
+checked=0; skipped=0
+while read -r crate version; do
+  [ -n "$crate" ] || continue
+
+  # 1. Only the patched (path) copy may be in the lockfile.
+  entries=$(grep -c "^name = \"$crate\"$" Cargo.lock || true)
+  [ "$entries" = "1" ] || fail "expected 1 $crate in Cargo.lock, found $entries (patch ignored?)"
+  block=$(grep -A3 "^name = \"$crate\"$" Cargo.lock)
+  echo "$block" | grep -q "version = \"$version\"" || fail "$crate is not $version"
+  if echo "$block" | grep -q '^source = '; then
+    fail "$crate comes from a registry, not vendor/ (patch not applied)"
+  fi
+
+  # 2. vendor/<crate> = upstream + patch (needs the upstream package in the cargo cache).
+  up="$tmp/$crate/a"
+  if ! upstream_tree "$crate" "$version" "$up"; then
+    echo "check-vendor: $crate lockfile OK; $version not in cargo cache, content check skipped (run 'cargo fetch')"
+    skipped=$((skipped + 1)); continue
+  fi
+  if [ $regen = 1 ]; then
+    (cd "$tmp/$crate" && cp -r "$OLDPWD/vendor/$crate" b && diff -ruN a b || true) \
+      | sed -E 's/^(---|\+\+\+) ([^\t]+)\t.*$/\1 \2/' > "vendor/$crate.patch"
+    echo "check-vendor: regenerated vendor/$crate.patch ($(grep -c '^+++ ' "vendor/$crate.patch") files)"
+  fi
+  patch -s -p1 -d "$up" < "vendor/$crate.patch" || fail "vendor/$crate.patch does not apply to upstream $version"
+  diff -r "$up" "vendor/$crate" > /dev/null || fail "vendor/$crate differs from upstream $version + patch"
+  checked=$((checked + 1))
+done <<< "$CRATES"
+
+echo "check-vendor: OK ($checked crates = upstream + patch$([ $skipped -gt 0 ] && echo ", $skipped skipped"))"

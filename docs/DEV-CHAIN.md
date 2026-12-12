@@ -51,12 +51,26 @@ matching key into the node's keystore automatically, under
   --node-key 0000000000000000000000000000000000000000000000000000000000000001
 ./target/release/qv-node --chain local --bob --tmp --port 30334 --rpc-port 9945 \
   --node-key 0000000000000000000000000000000000000000000000000000000000000002 \
-  --bootnodes /ip4/127.0.0.1/tcp/30333/p2p/12D3KooWEyoppNCUx8Yx66oV9fJnriXwCcXwDDUA2kj6vnc6iDEp
+  --prometheus-port 9616 \
+  --bootnodes /ip4/127.0.0.1/tcp/30333/p2p/QmagHpu3sArG47y8397JRZdiiXQpMiiTHaeThqMEYqSsrV
 ```
 
 A validator refuses to start without a persistent network key
 (`NetworkKeyNotFound`), so both nodes get a fixed `--node-key` (dev only:
 these keys are public).
+
+**The P2P layer is post-quantum.** The node key is the seed of an ML-DSA-87
+network identity, so PeerIds look like `Qm…` instead of `12D3KooW…`. Every
+connection runs Noise `XXhfs` (X25519 + ML-KEM-768 + HQC-3) and then exchanges
+ML-DSA-87 identities signed over the handshake transcript; classical libp2p
+peers are refused and WebRTC is disabled
+([`docs/design/M2-pq-p2p.md`](design/M2-pq-p2p.md)). Print the PeerId of a node
+key with:
+
+```bash
+./target/release/qv-node p2p-peer-id --node-key 0000000000000000000000000000000000000000000000000000000000000001
+# PeerId: QmagHpu3sArG47y8397JRZdiiXQpMiiTHaeThqMEYqSsrV
+```
 
 The two nodes alternate slots: each seals only its own blocks with its
 ML-DSA-87 key and verifies the other's seals on import. With two GRANDPA

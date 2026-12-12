@@ -41,6 +41,8 @@ pub const PUBLIC_KEY_LEN: usize = 2592;
 pub const SIGNATURE_LEN: usize = 4627;
 /// Seed length of an identity key.
 pub const SEED_LEN: usize = 32;
+/// Prefix of messages signed with [`IdentityKeypair::sign_message`].
+const MESSAGE_LABEL: &[u8] = b"message:";
 
 /// `protobuf(PublicKey{ Type = 0x51, Data = 2592 bytes })`:
 /// field 1 varint (0x08 0x51), field 2 bytes (0x12, varint 2592 = 0xA0 0x14).
@@ -114,6 +116,18 @@ impl IdentityKeypair {
         peer_id(self.public_key()).expect("own key has the right length")
     }
 
+    /// Sign an arbitrary message with the identity key (e.g. records the
+    /// network layer publishes). Domain-separated from identity frames by the
+    /// `"message:"` prefix, which no frame's role label starts with.
+    pub fn sign_message(&self, message: &[u8]) -> Result<Vec<u8>, Error> {
+        let rnd = random::<32>()?;
+        let sig = self
+            .keypair
+            .sign_hedged(&[MESSAGE_LABEL, message].concat(), P2P_IDENTITY, &rnd)
+            .map_err(|_| Error::BadSignature)?;
+        Ok(sig.raw().to_vec())
+    }
+
     /// Build the identity frame for this session.
     pub fn frame(&self, role: Role, handshake_hash: &[u8]) -> Result<Vec<u8>, Error> {
         self.frame_with(role, handshake_hash, &*random::<32>()?)
@@ -172,6 +186,18 @@ pub fn verify_frame(
         public_key: raw_pk.to_vec(),
         peer_id: peer_id(raw_pk)?,
     })
+}
+
+/// Verify a signature made with [`IdentityKeypair::sign_message`].
+pub fn verify_message(raw_pk: &[u8], message: &[u8], signature: &[u8]) -> bool {
+    let (Ok(pk), Ok(sig)) = (
+        PublicKey::from_raw(SigAlgorithm::MlDsa87, raw_pk),
+        Signature::from_raw(SigAlgorithm::MlDsa87, signature),
+    ) else {
+        return false;
+    };
+    pk.verify(&[MESSAGE_LABEL, message].concat(), P2P_IDENTITY, &sig)
+        .is_ok()
 }
 
 /// `protobuf(PublicKey{ MlDsa87, pk })`, the input of the PeerId hash.
@@ -325,6 +351,24 @@ mod tests {
         assert!(b58.starts_with("Qm"), "{b58}");
         println!("PeerId for seed 0x01..01: {b58}");
         assert_ne!(IdentityKeypair::generate().unwrap().peer_id(), a.peer_id());
+    }
+
+    #[test]
+    fn message_signatures_are_separated_from_frames() {
+        let n = node(1);
+        let sig = n.sign_message(b"record").unwrap();
+        assert!(verify_message(n.public_key(), b"record", &sig));
+        assert!(!verify_message(n.public_key(), b"other", &sig));
+        assert!(!verify_message(node(2).public_key(), b"record", &sig));
+        // A message signature over `role ‖ h` is not a valid identity frame signature.
+        let msg = [&b"initiator"[..], &H1].concat();
+        let sig = n.sign_message(&msg).unwrap();
+        let mut frame = n.frame(Role::Initiator, &H1).unwrap();
+        frame[1 + ENCODED_PUBLIC_KEY_LEN..].copy_from_slice(&sig);
+        assert_eq!(
+            verify_frame(&frame, Role::Initiator, &H1),
+            Err(Error::BadSignature)
+        );
     }
 
     #[test]
