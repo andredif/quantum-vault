@@ -1,6 +1,6 @@
 # M2 step 4 — Post-quantum P2P transport and node identity
 
-Status: **implemented** (12 Dec 2026), live two-node test pending; spike §12, implementation notes §13
+Status: **implemented and verified live** (12 Dec 2026: two-validator `local` chain over the PQ transport); spike §12, implementation notes §13
 Target: polkadot-sdk stable2611 — litep2p 0.17.0, sc-network 0.62.0, snow 0.9.7
 
 ## 1. Goal and threat

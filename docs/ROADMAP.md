@@ -53,7 +53,7 @@ Step 1: keystore + Aura ✅
       runtime-side generate/sign through `KeystoreExt`, client-side slot claim + seal + seal
       check (tampered header and wrong-slot author rejected), genesis authority = `//Alice`
 - [x] Dev chain produces ML-DSA-sealed blocks on a developer machine (`--dev`), confirmed 2026-12-10
-- [ ] Two-validator `local` chain (`--alice` / `--bob`) cross-verifying seals
+- [x] Two-validator `local` chain (`--alice` / `--bob`) cross-verifying seals (2026-12-11)
 
 Step 2: fees and weights ✅
 
@@ -87,7 +87,8 @@ Step 4: post-quantum P2P (design: [`docs/design/M2-pq-p2p.md`](design/M2-pq-p2p.
 - [x] Vendor sc-network: ML-DSA node key, WebRTC addresses refused; `qv-node p2p-peer-id`
 - [x] `crates/p2p-tests`: two litep2p nodes over TCP and WebSocket (ML-DSA PeerIds, ping), classical
       libp2p peer rejected, tampered handshake fails, wrong PeerId → `PeerIdMismatch`
-- [ ] Live test: two-validator `local` chain connects, produces and finalises over the PQ transport
+- [x] Live test: two-validator `local` chain connects, produces and finalises over the PQ transport
+      (2026-12-12: `Qm…` identities, 1 peer each, alternating blocks, finality 2 blocks behind best)
 - [ ] HQC: freeze when FIPS 207 is final (bump `qv-p2p/1` if parameters change)
 - [ ] 4-node local testnet in Docker
 
