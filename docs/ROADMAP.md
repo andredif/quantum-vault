@@ -92,7 +92,8 @@ Step 4: post-quantum P2P (design: [`docs/design/M2-pq-p2p.md`](design/M2-pq-p2p.
 - [ ] HQC: freeze when FIPS 207 is final (bump `qv-p2p/1` if parameters change)
 - [x] 4-node local testnet in Docker: chain spec `local4` (Alice, Bob, Charlie, Dave), `docker/`,
       `scripts/testnet.sh` (build / up / status / fault / down)
-- [ ] Run `scripts/testnet.sh fault` on the developer machine (1 of 4 down: finality continues; 2 of 4: stalls; recovery)
+- [x] `scripts/testnet.sh fault` PASS on the developer machine (2026-12-13): 3/4 online finalised #11 → #19 in 60 s;
+      2/4 online best #21 → #25 with finality held at #19; after restart all four finalised #26 with 3 peers
 
 ## M3 — Checkpoints
 

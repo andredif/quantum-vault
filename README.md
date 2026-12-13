@@ -23,7 +23,7 @@ Plan: [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Status
 
-**M2 step 5: four-validator Docker testnet**: ready (`docker/README.md`), fault test to run
+**M2 step 5: four-validator Docker testnet** ✅ (fault test PASS: finality with 3/4, safe stall with 2/4, recovery)
 
 * `scripts/testnet.sh up` starts Alice, Bob, Charlie and Dave (`local4`);
   `scripts/testnet.sh fault` checks finality with 3/4 validators and a safe
