@@ -97,10 +97,14 @@ Step 4: post-quantum P2P (design: [`docs/design/M2-pq-p2p.md`](design/M2-pq-p2p.
 
 ## M3 — Checkpoints
 
-- [ ] `pallet-checkpoints` + relayer for Bitcoin headers (PoW verification on chain)
-- [ ] Dual-signature attestations by validators
-- [ ] Ethereum finalized checkpoints; Solana slots
-- [ ] Monitoring: checkpoint lag, depth
+Design: [`docs/design/M3-checkpoints.md`](design/M3-checkpoints.md)
+
+- [ ] Step 1: `pallet-checkpoints` with a Bitcoin header light client (PoW, difficulty, chainwork,
+      settlement depth, MMR of settled headers) + `qv-relayer` (Esplora / Bitcoin Core)
+- [ ] Step 2: dual-signature attestations by validators (ML-DSA-87 + SLH-DSA-SHAKE-128s)
+- [ ] Step 3: Ethereum finalized checkpoints
+- [ ] Step 4: Solana rooted slots
+- [ ] Step 5: monitoring (checkpoint lag, depth)
 
 ## M4 — Key bindings
 

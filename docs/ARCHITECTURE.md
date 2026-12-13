@@ -238,6 +238,8 @@ Design and trade-offs: [`docs/design/M2-pq-finality.md`](design/M2-pq-finality.m
 
 ## 7. Vault pallets (M3–M4, planned)
 
+Checkpoints: design in [`docs/design/M3-checkpoints.md`](design/M3-checkpoints.md).
+
 * `pallet-checkpoints`: relayers submit source-chain headers; validators attest
   with dual signatures; Bitcoin first (PoW header chain, hash only), then
   Ethereum finality, then Solana.
