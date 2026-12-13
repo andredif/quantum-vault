@@ -13,7 +13,18 @@ pub trait WeightInfo {
 	fn submit_headers(n: u32) -> Weight;
 	/// Settling `n` blocks (MMR append, checkpoint, pruning).
 	fn settle(n: u32) -> Weight;
+	/// `attest`: dual signature verification (ML-DSA-87 + SLH-DSA, ~1 ms natively
+	/// through the host function) plus the statement derivation.
+	fn attest() -> Weight;
 }
+
+/// Compute of `attest`: two host-function verifications (~0.8 ms measured) with a
+/// 2.5x margin, statement derivation and encoding.
+const ATTEST_COMPUTE_PS: u64 = 2_500_000_000; // 2.5 ms
+/// Reads: settled tip, interval, checkpoint, genesis hash, set info, member key,
+/// attestations; writes: attestations, attested-at, events.
+const ATTEST_READS: u64 = 8;
+const ATTEST_WRITES: u64 = 3;
 
 /// Compute per header: 2 × SHA-256d of 80 bytes, compact/target/work arithmetic,
 /// median of 11, SCALE codec. Generous: about 10x the measured native cost.
@@ -51,6 +62,13 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 			.saturating_add(T::DbWeight::get().reads_writes(2 + n * SETTLE_READS, n * SETTLE_WRITES))
 			.saturating_add(Weight::from_parts(0, n * 3_000))
 	}
+
+	fn attest() -> Weight {
+		Weight::from_parts(ATTEST_COMPUTE_PS, 0)
+			.saturating_add(T::DbWeight::get().reads_writes(ATTEST_READS, ATTEST_WRITES))
+			// member key 2.6 KB + statement + attestations list
+			.saturating_add(Weight::from_parts(0, 8_000))
+	}
 }
 
 impl WeightInfo for () {
@@ -59,5 +77,8 @@ impl WeightInfo for () {
 	}
 	fn settle(n: u32) -> Weight {
 		Weight::from_parts(n as u64 * SETTLE_COMPUTE_PS, 0)
+	}
+	fn attest() -> Weight {
+		Weight::from_parts(ATTEST_COMPUTE_PS, 0)
 	}
 }

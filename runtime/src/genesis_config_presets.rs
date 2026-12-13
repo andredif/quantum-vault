@@ -55,6 +55,12 @@ fn testnet_genesis(
 	endowed_accounts: Vec<AccountId>,
 	root: AccountId,
 ) -> Value {
+	// The development validators also form the attestation set (same order).
+	let attestation_members: Vec<sp_core::Bytes> = crate::dev_attestation_keys::DEV_ATTESTATION_KEYS
+		[..initial_authorities.len()]
+		.iter()
+		.map(|(_, hex)| sp_core::Bytes(crate::dev_attestation_keys::decode(hex)))
+		.collect();
 	build_struct_json_patch!(RuntimeGenesisConfig {
 		balances: BalancesConfig {
 			balances: endowed_accounts
@@ -71,7 +77,13 @@ fn testnet_genesis(
 		},
 		sudo: SudoConfig { key: Some(root) },
 		// Bitcoin light client starts at mainnet block 977,760 (a retarget boundary).
-		checkpoints: CheckpointsConfig { start: Some(pallet_checkpoints::mainnet::genesis_start()) },
+		checkpoints: CheckpointsConfig {
+			start: Some(pallet_checkpoints::mainnet::genesis_start()),
+			attestation_members,
+			// Test chains attest every settled block (affordable with few validators);
+			// the pallet default is DEFAULT_ATTESTATION_INTERVAL (6).
+			attestation_interval: 1,
+		},
 	})
 }
 

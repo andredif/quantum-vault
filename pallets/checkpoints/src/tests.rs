@@ -37,7 +37,7 @@ fn mainnet_range(from: u32, to: u32) -> Vec<Raw> {
 		.collect()
 }
 
-fn submit(headers: Vec<Raw>) -> frame_support::dispatch::DispatchResultWithPostInfo {
+pub(crate) fn submit(headers: Vec<Raw>) -> frame_support::dispatch::DispatchResultWithPostInfo {
 	Checkpoints::submit_headers(
 		RuntimeOrigin::signed(1),
 		BoundedVec::try_from(headers).expect("within MaxHeadersPerCall"),
@@ -66,7 +66,7 @@ fn mine(prev: &Header, bits: u32, time: u32, salt: u32) -> Header {
 }
 
 /// A synthetic chain of `n` headers after `first`, `spacing` seconds apart.
-fn extend(from: &Header, n: usize, bits: u32, spacing: u32, salt: u32) -> Vec<Header> {
+pub(crate) fn extend(from: &Header, n: usize, bits: u32, spacing: u32, salt: u32) -> Vec<Header> {
 	let mut out: Vec<Header> = Vec::with_capacity(n);
 	for i in 0..n {
 		let prev = out.last().unwrap_or(from);
@@ -75,15 +75,15 @@ fn extend(from: &Header, n: usize, bits: u32, spacing: u32, salt: u32) -> Vec<He
 	out
 }
 
-fn raws(h: &[Header]) -> Vec<Raw> {
+pub(crate) fn raws(h: &[Header]) -> Vec<Raw> {
 	h.iter().map(|h| h.to_bytes()).collect()
 }
 
-const REGTEST_BITS: u32 = 0x207fffff;
+pub(crate) const REGTEST_BITS: u32 = 0x207fffff;
 const RETARGET_BITS: u32 = 0x1f7fffff;
 
 /// Regtest start: 11 mined headers, heights 0..=10; returns (start, headers).
-fn regtest_start() -> (GenesisStart, Vec<Header>) {
+pub(crate) fn regtest_start() -> (GenesisStart, Vec<Header>) {
 	let genesis = Header {
 		version: 1,
 		prev_blockhash: H256::zero(),
@@ -104,7 +104,7 @@ fn regtest_start() -> (GenesisStart, Vec<Header>) {
 	)
 }
 
-fn last_events() -> Vec<Event<Test>> {
+pub(crate) fn last_events() -> Vec<Event<Test>> {
 	System::events()
 		.into_iter()
 		.filter_map(|r| match r.event {

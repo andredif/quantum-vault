@@ -135,7 +135,8 @@ pub fn p2p_peer_id(seed: &[u8; 32]) -> String {
 	bs58::encode(identity.peer_id()).into_string()
 }
 
-/// Print the ML-DSA-87 Aura (block-seal) key of a secret URI, for `author_insertKey`.
+/// Print the ML-DSA-87 Aura (block-seal) key and the dual checkpoint-attestation
+/// (`qvat`) key of a secret URI, for `author_insertKey`.
 ///
 /// Consensus keys use sp-core SURI semantics (`//Alice` = the dev phrase with a hard
 /// junction), like the sr25519 keys they replace.
@@ -160,6 +161,11 @@ impl PqConsensusKeyCmd {
 			"  author_insertKey [\"aura\", \"{}\", \"0x<public key above>\"]",
 			self.suri
 		);
+		let att = qv_pq_substrate::consensus::attestation::keypair_from_suri(&self.suri)?;
+		println!();
+		println!("Key type:   qvat (checkpoint attestation, ML-DSA-87 + SLH-DSA-SHAKE-128s, 2626 bytes)");
+		println!("Public key: 0x{}", hex::encode(att.public().to_bytes()));
+		println!("  author_insertKey [\"qvat\", \"{}\", \"0x<qvat public key above>\"]", self.suri);
 		Ok(())
 	}
 }
@@ -229,19 +235,7 @@ pub fn build_signed(
 	nonce: u32,
 	genesis_hash: H256,
 ) -> Result<qv_runtime::UncheckedExtrinsic, String> {
-	let tx_ext: TxExtension = (
-		frame_system::AuthorizeCall::<Runtime>::new(),
-		frame_system::CheckNonZeroSender::<Runtime>::new(),
-		frame_system::CheckSpecVersion::<Runtime>::new(),
-		frame_system::CheckTxVersion::<Runtime>::new(),
-		frame_system::CheckGenesis::<Runtime>::new(),
-		frame_system::CheckEra::<Runtime>::from(Era::Immortal),
-		frame_system::CheckNonce::<Runtime>::from(nonce),
-		frame_system::CheckWeight::<Runtime>::new(),
-		pallet_transaction_payment::ChargeTransactionPayment::<Runtime>::from(0),
-		frame_metadata_hash_extension::CheckMetadataHash::<Runtime>::new(false),
-		frame_system::WeightReclaim::<Runtime>::new(),
-	);
+	let tx_ext = tx_extension(nonce);
 	let payload = SignedPayload::from_raw(
 		call.clone(),
 		tx_ext.clone(),
@@ -268,6 +262,29 @@ pub fn build_signed(
 		signature,
 		tx_ext,
 	))
+}
+
+/// A *general* (unsigned) transaction: its call is authorized by the pallet
+/// (`#[pallet::authorize]`, run by `AuthorizeCall`), e.g. checkpoint attestations.
+pub fn build_general(call: RuntimeCall) -> qv_runtime::UncheckedExtrinsic {
+	qv_runtime::UncheckedExtrinsic::new_transaction(call, tx_extension(0))
+}
+
+/// The runtime's transaction extensions (immortal era, no tip, no metadata hash).
+pub fn tx_extension(nonce: u32) -> TxExtension {
+	(
+		frame_system::AuthorizeCall::<Runtime>::new(),
+		frame_system::CheckNonZeroSender::<Runtime>::new(),
+		frame_system::CheckSpecVersion::<Runtime>::new(),
+		frame_system::CheckTxVersion::<Runtime>::new(),
+		frame_system::CheckGenesis::<Runtime>::new(),
+		frame_system::CheckEra::<Runtime>::from(Era::Immortal),
+		frame_system::CheckNonce::<Runtime>::from(nonce),
+		frame_system::CheckWeight::<Runtime>::new(),
+		pallet_transaction_payment::ChargeTransactionPayment::<Runtime>::from(0),
+		frame_metadata_hash_extension::CheckMetadataHash::<Runtime>::new(false),
+		frame_system::WeightReclaim::<Runtime>::new(),
+	)
 }
 
 #[cfg(test)]

@@ -100,6 +100,9 @@ docker/                          4-validator testnet: Dockerfile, docker-compose
 pallets/checkpoints/             Bitcoin header light client (btc.rs), MMR (mmr.rs), trusted start (mainnet.rs)
 pallets/checkpoints/fixtures/    real mainnet headers, verified by the tests
 node/src/btc_relay.rs            `qv-node btc-relay`: Esplora / Bitcoin Core -> submit_headers
+pallets/checkpoints/src/attestation.rs  checkpoint statement, `.qvatt` file format + offline verification
+node/src/attestation.rs          attestation worker (validators) + `qv-node attestation status|export|verify`
+runtime/src/dev_attestation_keys.rs  precomputed dev dual keys (checked by runtime/tests/checkpoints.rs)
 crates/pq-substrate/src/keystore.rs    QvKeystore (LocalKeystore wrapper for ML-DSA keys)
 runtime/src/lib.rs               Signature = QvSignature
 runtime/src/genesis_config_presets.rs   PQ dev accounts endowed

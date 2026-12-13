@@ -167,6 +167,10 @@ pub fn new_full<
 	};
 	let qv_keystore = QvKeystore::open_ptr(keystore_container.keystore(), pq_keystore_dir)
 		.map_err(|e| ServiceError::Other(format!("cannot open post-quantum keystore: {e}")))?;
+	// `--alice` … also get their dual checkpoint-attestation key (M3 step 2).
+	if let Some(seed) = &config.dev_key_seed {
+		crate::attestation::insert_dev_key(&qv_keystore, seed).map_err(ServiceError::Other)?;
+	}
 
 	let mut net_config = sc_network::config::FullNetworkConfiguration::<
 		Block,
@@ -263,6 +267,15 @@ pub fn new_full<
 		telemetry: telemetry.as_mut(),
 		tracing_execute_block: None,
 	})?;
+
+	if role.is_authority() {
+		// Dual-signature checkpoint attestations (ML-DSA-87 + SLH-DSA), M3 step 2.
+		task_manager.spawn_handle().spawn(
+			"checkpoint-attestation",
+			None,
+			crate::attestation::run_worker(client.clone(), transaction_pool.clone(), qv_keystore.clone()),
+		);
+	}
 
 	if role.is_authority() {
 		let proposer_factory = sc_basic_authorship::ProposerFactory::new(

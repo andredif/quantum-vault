@@ -12,7 +12,7 @@ use qv_runtime::{
     SignedPayload, System, TxExtension, UncheckedExtrinsic, genesis_config_presets,
 };
 use sp_genesis_builder::DEV_RUNTIME_PRESET;
-use sp_runtime::{MultiAddress, generic::Era, traits::Header as _};
+use sp_runtime::{MultiAddress, generic::Era, traits::Header as _, transaction_validity::TransactionSource};
 
 fn dev_ext() -> sp_io::TestExternalities {
     let patch: serde_json::Value = serde_json::from_slice(
@@ -166,4 +166,74 @@ fn a_full_relay_call_fits_in_a_block() {
     let call = submit_call(fixtures(977_761, 977_770));
     assert!(call.get_dispatch_info().call_weight.all_lte(max_extrinsic));
     println!("worst-case relay call: {worst:?} (limit {max_extrinsic:?})");
+}
+
+// ---------------------------------------------------------------------------
+// M3 step 2: dual-signature attestations
+// ---------------------------------------------------------------------------
+
+use qv_pq_substrate::consensus::attestation as att;
+
+#[test]
+fn dev_attestation_keys_match_their_derivation() {
+    for (name, hex) in qv_runtime::dev_attestation_keys::DEV_ATTESTATION_KEYS {
+        let kp = att::keypair_from_suri(&format!("//{name}")).unwrap();
+        assert_eq!(qv_runtime::dev_attestation_keys::decode(hex), kp.public().to_bytes(), "{name}");
+    }
+}
+
+#[test]
+fn presets_make_the_validators_the_attestation_set() {
+    for (preset, members) in [("development", 1usize), ("local_testnet", 2), ("local_testnet_4", 4)] {
+        let patch: serde_json::Value = serde_json::from_slice(
+            &genesis_config_presets::get_preset(&preset.into()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(patch["checkpoints"]["attestationMembers"].as_array().unwrap().len(), members, "{preset}");
+        assert_eq!(patch["checkpoints"]["attestationInterval"], 1);
+    }
+}
+
+fn attest_xt(statement: pallet_checkpoints::attestation::CheckpointStatement, signer: &str, member: u16) -> UncheckedExtrinsic {
+    let sig = att::keypair_from_suri(signer).unwrap().sign(&statement.encode(), att::CONTEXT).unwrap();
+    let call = RuntimeCall::Checkpoints(pallet_checkpoints::Call::attest {
+        statement,
+        member,
+        signature: sig.to_bytes().try_into().unwrap(),
+    });
+    // A general (unsigned) transaction: `AuthorizeCall` runs the pallet's `authorize_attest`.
+    UncheckedExtrinsic::new_transaction(call, tx_extension(0))
+}
+
+#[test]
+fn validator_attestation_is_a_feeless_general_transaction() {
+    dev_ext().execute_with(|| {
+        assert_ok!(Executive::apply_extrinsic(signed("Alice", submit_call(fixtures(977_761, 977_770)), 0)).unwrap());
+        let st = Checkpoints::pending_attestation(0).expect("977764 is due (interval 1)");
+        assert_eq!(st.source_height, 977_764);
+        let alice = dev::account("Alice");
+        let before = Balances::free_balance(&alice);
+
+        // Wrong signer for member 0: rejected before dispatch (never enters a block).
+        assert!(Executive::apply_extrinsic(attest_xt(st.clone(), "//Bob", 0)).is_err());
+
+        let xt = attest_xt(st.clone(), "//Alice", 0);
+        // The pool's view (TaggedTransactionQueue): valid, tagged per (source, height, member).
+        let parent = frame_system::Pallet::<Runtime>::parent_hash();
+        let v = Executive::validate_transaction(TransactionSource::Local, xt.clone(), parent)
+            .expect("valid for the pool");
+        assert_eq!(v.provides.len(), 1);
+        assert!(v.requires.is_empty());
+        assert!(Executive::validate_transaction(TransactionSource::External, attest_xt(st.clone(), "//Bob", 0), parent)
+            .is_err());
+        let xt = UncheckedExtrinsic::decode(&mut &xt.encode()[..]).unwrap();
+        assert_ok!(Executive::apply_extrinsic(xt).unwrap());
+        // Set of one: 1 > 2/3 * 1, attested.
+        assert!(pallet_checkpoints::AttestedAt::<Runtime>::get(977_764).is_some());
+        assert_eq!(Checkpoints::pending_attestation(0), None);
+        // Nobody paid anything.
+        assert_eq!(Balances::free_balance(&alice), before);
+        // Replays are stale.
+        assert!(Executive::apply_extrinsic(attest_xt(st, "//Alice", 0)).is_err());
+    });
 }

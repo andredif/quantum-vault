@@ -54,6 +54,9 @@ pub enum Subcommand {
 	/// Relay Bitcoin headers (Esplora or Bitcoin Core) to `pallet-checkpoints`.
 	BtcRelay(crate::btc_relay::BtcRelayCmd),
 
+	/// Export a checkpoint attestation (`.qvatt`) from a node, or verify one offline.
+	Attestation(crate::attestation::AttestationCmd),
+
 	/// Build an ML-DSA-signed balance transfer and print it as hex
 	/// (submit it with `author_submitExtrinsic`).
 	PqTransfer(crate::pq_tools::PqTransferCmd),

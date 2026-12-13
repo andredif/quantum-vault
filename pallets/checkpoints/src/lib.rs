@@ -19,6 +19,7 @@
 
 extern crate alloc;
 
+pub mod attestation;
 pub mod btc;
 pub mod mainnet;
 pub mod mmr;
@@ -28,9 +29,16 @@ pub mod weights;
 mod mock;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_attestation;
 
 pub use pallet::*;
 pub use weights::WeightInfo;
+
+/// Default attestation interval (settled Bitcoin blocks): about hourly.
+pub const DEFAULT_ATTESTATION_INTERVAL: u32 = 6;
+/// Attestations are accepted for the latest due checkpoint and this many before it.
+pub const ATTESTATION_WINDOW: u32 = 4;
 
 use alloc::vec::Vec;
 use codec::{Decode, DecodeWithMemTracking, Encode, MaxEncodedLen};
@@ -71,9 +79,11 @@ pub struct Checkpoint {
 	/// MMR root after appending this block, and the leaf count.
 	pub mmr_root: H256,
 	pub mmr_size: u64,
-	/// Quantum Vault block and timestamp (ms) at which the block was settled.
+	/// Quantum Vault block and timestamp (ms) at which the block was settled, and the
+	/// hash of that Quantum Vault block's parent (pins Quantum Vault's history).
 	pub observed_at_block: u32,
 	pub observed_at_ms: u64,
+	pub observed_parent_hash: H256,
 }
 
 /// Trusted starting point, set at genesis: 11 consecutive mainnet headers (for the
@@ -102,6 +112,16 @@ sp_api::decl_runtime_apis! {
 		fn mmr_root() -> (H256, u64);
 		/// Whether settlement is halted after a deep reorganisation.
 		fn is_halted() -> bool;
+		/// Statement the attestation set signs for a checkpoint height.
+		fn attestation_statement(height: u32) -> Option<attestation::CheckpointStatement>;
+		/// Current attestation set: id and encoded dual public keys by member index.
+		fn attestation_set() -> (u64, Vec<Vec<u8>>);
+		/// Attestations of a height: `(member, Quantum Vault block that included it)`.
+		fn attestations(height: u32) -> Vec<(u16, u32)>;
+		/// Attest every this many settled Bitcoin blocks.
+		fn attestation_interval() -> u32;
+		/// The statement `member` should sign now, if any (latest due checkpoint).
+		fn pending_attestation(member: u16) -> Option<attestation::CheckpointStatement>;
 	}
 }
 
@@ -135,6 +155,9 @@ pub mod pallet {
 		/// Competing headers kept per height (spam bound on forks).
 		#[pallet::constant]
 		type MaxForksPerHeight: Get<u32>;
+		/// Largest attestation set.
+		#[pallet::constant]
+		type MaxAttesters: Get<u32>;
 		type WeightInfo: WeightInfo;
 	}
 
@@ -172,11 +195,42 @@ pub mod pallet {
 	#[pallet::storage]
 	pub type Halted<T> = StorageValue<_, bool, ValueQuery>;
 
+	/// Attestation set id and size; members in [`AttestationMembers`].
+	#[pallet::storage]
+	pub type AttestationSetInfo<T> = StorageValue<_, (u64, u16), ValueQuery>;
+
+	/// Dual public keys of the attestation set, by member index.
+	#[pallet::storage]
+	pub type AttestationMembers<T> = StorageMap<_, Twox64Concat, u16, attestation::DualPublicKey>;
+
+	/// Attest every this many settled Bitcoin blocks.
+	#[pallet::storage]
+	pub type AttestationInterval<T> = StorageValue<_, u32, ValueQuery, DefaultInterval>;
+
+	#[pallet::type_value]
+	pub fn DefaultInterval() -> u32 {
+		DEFAULT_ATTESTATION_INTERVAL
+	}
+
+	/// Attestations by Bitcoin height: `(member, Quantum Vault block that included it)`.
+	/// The 12.5 KB signatures stay in the block bodies.
+	#[pallet::storage]
+	pub type Attestations<T: Config> =
+		StorageMap<_, Twox64Concat, u32, BoundedVec<(u16, u32), T::MaxAttesters>, ValueQuery>;
+
+	/// Quantum Vault block in which a checkpoint crossed the 2/3 threshold.
+	#[pallet::storage]
+	pub type AttestedAt<T> = StorageMap<_, Twox64Concat, u32, u32>;
+
 	#[pallet::genesis_config]
 	#[derive(frame_support::DefaultNoBound)]
 	pub struct GenesisConfig<T: Config> {
 		/// Trusted Bitcoin starting point; `None` leaves the pallet empty.
 		pub start: Option<GenesisStart>,
+		/// Encoded dual public keys of the attestation set (set id 0).
+		pub attestation_members: Vec<sp_core::Bytes>,
+		/// Attestation interval; 0 means the default ([`DEFAULT_ATTESTATION_INTERVAL`]).
+		pub attestation_interval: u32,
 		#[serde(skip)]
 		pub _config: core::marker::PhantomData<T>,
 	}
@@ -186,6 +240,15 @@ pub mod pallet {
 		fn build(&self) {
 			if let Some(start) = &self.start {
 				Pallet::<T>::initialize(start).expect("invalid checkpoints genesis start");
+			}
+			let members: Vec<attestation::DualPublicKey> = self
+				.attestation_members
+				.iter()
+				.map(|m| m.0.as_slice().try_into().expect("attestation keys are 2626 bytes"))
+				.collect();
+			Pallet::<T>::put_attestation_set(0, &members).expect("too many attestation members");
+			if self.attestation_interval > 0 {
+				AttestationInterval::<T>::put(self.attestation_interval);
 			}
 		}
 	}
@@ -205,6 +268,14 @@ pub mod pallet {
 		DeepReorgDetected { fork_tip: Tip, settled: Tip },
 		/// Root resumed settlement.
 		SettlementResumed,
+		/// A member's dual-signed attestation of a checkpoint was recorded.
+		Attestation { height: u32, member: u16 },
+		/// More than 2/3 of the attestation set signed the checkpoint.
+		CheckpointAttested { height: u32, signers: u16 },
+		/// Root replaced the attestation set.
+		AttestationSetChanged { set_id: u64, members: u16 },
+		/// Root changed the attestation interval.
+		AttestationIntervalChanged { interval: u32 },
 	}
 
 	#[pallet::error]
@@ -233,6 +304,23 @@ pub mod pallet {
 		TooManyForks,
 		/// `resume_settlement` without a halt.
 		NotHalted,
+		/// Attestation of an unknown source chain.
+		UnknownSource,
+		/// No attestation is due for this height (not settled, not on the interval,
+		/// or older than the attestation window).
+		NotDue,
+		/// The statement differs from the one derived from the checkpoint.
+		StatementMismatch,
+		/// The member index is not in the current attestation set.
+		UnknownMember,
+		/// This member already attested this checkpoint.
+		AlreadyAttested,
+		/// The dual signature does not verify.
+		BadAttestationSignature,
+		/// More members than `MaxAttesters`, or none.
+		BadAttestationSet,
+		/// The interval must be at least 1.
+		BadInterval,
 	}
 
 	#[pallet::call]
@@ -283,6 +371,65 @@ pub mod pallet {
 				),
 				pays_fee: if added_work { Pays::No } else { Pays::Yes },
 			})
+		}
+
+		/// Record a member's dual-signed attestation of a checkpoint.
+		///
+		/// Submitted as a *general* (unsigned) transaction and authorized by
+		/// [`Pallet::authorize_attest`] before it enters the pool: an invalid attestation
+		/// never reaches a block, and validators pay no fees.
+		#[pallet::call_index(2)]
+		#[pallet::weight(T::WeightInfo::attest())]
+		#[pallet::authorize(Pallet::<T>::authorize_attest)]
+		#[pallet::weight_of_authorize(T::WeightInfo::attest())]
+		pub fn attest(
+			origin: OriginFor<T>,
+			statement: attestation::CheckpointStatement,
+			member: u16,
+			signature: BoundedVec<u8, ConstU32<{ attestation::SIGNATURE_LEN as u32 }>>,
+		) -> DispatchResult {
+			frame_system::ensure_authorized(origin)?;
+			Self::check_attestation(&statement, member, &signature)?;
+			let height = statement.source_height as u32;
+			let now: u32 = frame_system::Pallet::<T>::block_number().unique_saturated_into();
+			let signers = Attestations::<T>::try_mutate(height, |v| {
+				v.try_push((member, now)).map(|_| v.len()).map_err(|_| Error::<T>::BadAttestationSet)
+			})?;
+			Self::deposit_event(Event::Attestation { height, member });
+			let (_, size) = AttestationSetInfo::<T>::get();
+			if signers == attestation::threshold(size as usize) {
+				AttestedAt::<T>::insert(height, now);
+				Self::deposit_event(Event::CheckpointAttested { height, signers: signers as u16 });
+			}
+			Ok(())
+		}
+
+		/// Replace the attestation set (Root). The set id increases.
+		#[pallet::call_index(3)]
+		#[pallet::weight(T::DbWeight::get().reads_writes(2, 2 + 2 * T::MaxAttesters::get() as u64))]
+		pub fn set_attestation_set(
+			origin: OriginFor<T>,
+			members: BoundedVec<attestation::DualPublicKey, T::MaxAttesters>,
+		) -> DispatchResult {
+			ensure_root(origin)?;
+			let (set_id, _) = AttestationSetInfo::<T>::get();
+			Self::put_attestation_set(set_id + 1, &members)?;
+			Self::deposit_event(Event::AttestationSetChanged {
+				set_id: set_id + 1,
+				members: members.len() as u16,
+			});
+			Ok(())
+		}
+
+		/// Change the attestation interval (Root).
+		#[pallet::call_index(4)]
+		#[pallet::weight(T::DbWeight::get().writes(1))]
+		pub fn set_attestation_interval(origin: OriginFor<T>, interval: u32) -> DispatchResult {
+			ensure_root(origin)?;
+			ensure!(interval >= 1, Error::<T>::BadInterval);
+			AttestationInterval::<T>::put(interval);
+			Self::deposit_event(Event::AttestationIntervalChanged { interval });
+			Ok(())
 		}
 
 		/// Resume settlement after a deep reorganisation was reviewed. The MMR is never
@@ -521,6 +668,9 @@ pub mod pallet {
 				mmr_size: size,
 				observed_at_block: frame_system::Pallet::<T>::block_number().unique_saturated_into(),
 				observed_at_ms: T::UnixTime::now().as_millis() as u64,
+				observed_parent_hash: H256::from_slice(
+					frame_system::Pallet::<T>::parent_hash().as_ref(),
+				),
 			};
 			Checkpoints::<T>::insert(tip.height, &checkpoint);
 			Self::deposit_event(Event::BlockSettled { checkpoint });
@@ -531,6 +681,127 @@ pub mod pallet {
 					Headers::<T>::remove(hash);
 				}
 			}
+		}
+
+		/// Replace the attestation set members (no event).
+		pub(crate) fn put_attestation_set(
+			set_id: u64,
+			members: &[attestation::DualPublicKey],
+		) -> Result<(), Error<T>> {
+			ensure!(members.len() <= T::MaxAttesters::get() as usize, Error::<T>::BadAttestationSet);
+			let (_, old_size) = AttestationSetInfo::<T>::get();
+			for i in 0..old_size {
+				AttestationMembers::<T>::remove(i);
+			}
+			for (i, m) in members.iter().enumerate() {
+				AttestationMembers::<T>::insert(i as u16, m);
+			}
+			AttestationSetInfo::<T>::put((set_id, members.len() as u16));
+			Ok(())
+		}
+
+		/// Statement for the checkpoint at `height` under the current set.
+		pub fn attestation_statement(height: u32) -> Option<attestation::CheckpointStatement> {
+			let cp = Checkpoints::<T>::get(height)?;
+			let genesis = frame_system::Pallet::<T>::block_hash(BlockNumberFor::<T>::from(0u32));
+			let (set_id, _) = AttestationSetInfo::<T>::get();
+			Some(attestation::CheckpointStatement {
+				version: attestation::STATEMENT_VERSION,
+				qv_genesis: H256::from_slice(genesis.as_ref()),
+				source: attestation::SOURCE_BITCOIN,
+				source_height: cp.height as u64,
+				source_block_hash: cp.block_hash,
+				accumulator_root: cp.mmr_root,
+				accumulator_size: cp.mmr_size,
+				qv_block_number: cp.observed_at_block,
+				qv_parent_hash: cp.observed_parent_hash,
+				qv_timestamp_ms: cp.observed_at_ms,
+				set_id,
+			})
+		}
+
+		/// Latest checkpoint height that is due for attestation.
+		pub fn latest_due_height() -> Option<u32> {
+			let settled = SettledTip::<T>::get()?.height;
+			let interval = AttestationInterval::<T>::get().max(1);
+			Some(settled - settled % interval)
+		}
+
+		/// Transaction-pool check of `attest` (see the call).
+		pub fn authorize_attest(
+			_source: TransactionSource,
+			statement: &attestation::CheckpointStatement,
+			member: &u16,
+			signature: &BoundedVec<u8, ConstU32<{ attestation::SIGNATURE_LEN as u32 }>>,
+		) -> TransactionValidityWithRefund {
+			Self::check_attestation(statement, *member, signature).map_err(|e| {
+				let invalid = match e {
+					Error::<T>::NotDue | Error::<T>::AlreadyAttested => InvalidTransaction::Stale,
+					Error::<T>::BadAttestationSignature => InvalidTransaction::BadProof,
+					Error::<T>::StatementMismatch => InvalidTransaction::Custom(1),
+					Error::<T>::UnknownMember => InvalidTransaction::Custom(2),
+					_ => InvalidTransaction::Custom(3),
+				};
+				TransactionValidityError::Invalid(invalid)
+			})?;
+			let validity = ValidTransaction::with_tag_prefix("QvCheckpointAttestation")
+				.priority(TransactionPriority::MAX / 2)
+				.and_provides((statement.source, statement.source_height, *member))
+				.longevity(64)
+				.propagate(true)
+				.build()?;
+			Ok((validity, Weight::zero()))
+		}
+
+		/// Checks shared by the authorization and the dispatch.
+		pub(crate) fn check_attestation(
+			statement: &attestation::CheckpointStatement,
+			member: u16,
+			signature: &[u8],
+		) -> Result<(), Error<T>> {
+			ensure!(statement.source == attestation::SOURCE_BITCOIN, Error::<T>::UnknownSource);
+			let height: u32 = statement.source_height.try_into().map_err(|_| Error::<T>::NotDue)?;
+			let interval = AttestationInterval::<T>::get().max(1);
+			let latest = Self::latest_due_height().ok_or(Error::<T>::NotDue)?;
+			// Due: on the interval, settled, and among the last ATTESTATION_WINDOW due
+			// heights (older checkpoints are covered by later MMR roots).
+			ensure!(
+				height % interval == 0 &&
+					height <= latest &&
+					height >= latest.saturating_sub(interval.saturating_mul(ATTESTATION_WINDOW)),
+				Error::<T>::NotDue
+			);
+			let expected = Self::attestation_statement(height).ok_or(Error::<T>::NotDue)?;
+			ensure!(*statement == expected, Error::<T>::StatementMismatch);
+			let key = AttestationMembers::<T>::get(member).ok_or(Error::<T>::UnknownMember)?;
+			ensure!(
+				!Attestations::<T>::get(height).iter().any(|(m, _)| *m == member),
+				Error::<T>::AlreadyAttested
+			);
+			ensure!(
+				qv_pq_substrate::consensus::attestation::verify(&key, &statement.encode(), signature),
+				Error::<T>::BadAttestationSignature
+			);
+			Ok(())
+		}
+
+		/// The statement `member` should sign now, if any.
+		pub fn pending_attestation(member: u16) -> Option<attestation::CheckpointStatement> {
+			AttestationMembers::<T>::get(member)?;
+			let height = Self::latest_due_height()?;
+			if Attestations::<T>::get(height).iter().any(|(m, _)| *m == member) {
+				return None
+			}
+			Self::attestation_statement(height)
+		}
+
+		/// Current attestation set, as the runtime API returns it.
+		pub fn attestation_set() -> (u64, Vec<Vec<u8>>) {
+			let (set_id, size) = AttestationSetInfo::<T>::get();
+			let members = (0..size)
+				.filter_map(|i| AttestationMembers::<T>::get(i).map(|k| k.to_vec()))
+				.collect();
+			(set_id, members)
 		}
 
 		/// Hash of the best chain at `height`, within the window.

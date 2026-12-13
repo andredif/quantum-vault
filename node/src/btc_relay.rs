@@ -375,7 +375,7 @@ impl NodeRpc {
 		NodeRpc { url }
 	}
 
-	fn call(&self, method: &str, params: Value) -> Result<Value, String> {
+	pub fn call(&self, method: &str, params: Value) -> Result<Value, String> {
 		let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
 		let resp: Value = ureq::post(&self.url)
 			.timeout(Duration::from_secs(30))
@@ -389,7 +389,7 @@ impl NodeRpc {
 		Ok(resp["result"].clone())
 	}
 
-	fn runtime_call<T: Decode>(&self, method: &str, args: impl Encode) -> Result<T, String> {
+	pub fn runtime_call<T: Decode>(&self, method: &str, args: impl Encode) -> Result<T, String> {
 		let hex_result = self.call("state_call", json!([method, format!("0x{}", hex::encode(args.encode()))]))?;
 		let bytes = hex::decode(hex_result.as_str().unwrap_or("").trim_start_matches("0x"))
 			.map_err(|e| e.to_string())?;
@@ -434,7 +434,7 @@ impl NodeRpc {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
 	use super::*;
 	use std::{
 		io::{BufRead, BufReader, Read, Write},
@@ -466,7 +466,7 @@ mod tests {
 	}
 
 	/// Tiny HTTP server answering GET paths from a handler (one thread, keep-alive off).
-	fn serve(handler: impl Fn(&str) -> Option<String> + Send + Sync + 'static) -> String {
+	pub(crate) fn serve(handler: impl Fn(&str) -> Option<String> + Send + Sync + 'static) -> String {
 		let listener = TcpListener::bind("127.0.0.1:0").unwrap();
 		let addr = listener.local_addr().unwrap();
 		let handler = Arc::new(handler);

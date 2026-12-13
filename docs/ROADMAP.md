@@ -105,8 +105,11 @@ Design: [`docs/design/M3-checkpoints.md`](design/M3-checkpoints.md)
 - [x] Step 1 live (2026-12-13, Docker testnet): relayer submitted 977,761..979,984 (2,224 mainnet headers,
       across the 979,776 retarget) to the 4 validators; best #979,984, settled #979,978
 - [ ] Step 1 follow-up: benchmarked weights for `submit_headers` (provisional weights now)
-- [ ] Step 2: dual-signature attestations by validators (ML-DSA-87 + SLH-DSA-SHAKE-128s);
+- [x] Step 2: dual-signature attestations by validators (ML-DSA-87 + SLH-DSA-SHAKE-128s):
+      `attest` general transaction (feeless, authorized before the pool), 2/3 threshold,
+      node worker, `qv-node attestation status | export | verify`, `.qvatt` files;
       design: [`docs/design/M3-attestations.md`](design/M3-attestations.md)
+- [ ] Step 2 live: the 4 Docker validators attest checkpoints; export and verify a `.qvatt`
 - [ ] Step 3: Ethereum finalized checkpoints
 - [ ] Step 4: Solana rooted slots
 - [ ] Step 5: monitoring (checkpoint lag, depth)

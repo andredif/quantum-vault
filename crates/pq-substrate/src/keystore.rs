@@ -31,10 +31,24 @@ use sp_core::{
 };
 use sp_keystore::{Error, Keystore, KeystorePtr};
 
-use crate::consensus::{ALGORITHM, PUBLIC_LEN, SCHEMES, block_seal};
+use crate::consensus::{ALGORITHM, PUBLIC_LEN, SCHEMES, attestation, block_seal};
 
+/// ML-DSA-87 consensus key or dual checkpoint-attestation key.
 fn is_pq(public: &[u8]) -> bool {
-    public.len() == PUBLIC_LEN
+    public.len() == PUBLIC_LEN || public.len() == attestation::PUBLIC_LEN
+}
+
+/// The public key a secret URI derives, in the format of `public` (single or dual).
+fn derive_public(suri: &str, public_len: usize) -> Result<Vec<u8>, String> {
+    if public_len == attestation::PUBLIC_LEN {
+        Ok(attestation::keypair_from_suri(suri)?.public().to_bytes())
+    } else {
+        Ok(block_seal::Pair::from_string(suri, None)
+            .map_err(|e| format!("{e:?}"))?
+            .public()
+            .as_ref()
+            .to_vec())
+    }
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -80,8 +94,8 @@ impl QvKeystore {
                     continue;
                 };
                 // Never trust the stored public key: re-derive it from the secret.
-                match block_seal::Pair::from_string(&file.suri, None) {
-                    Ok(pair) if pair.public().as_ref() == public.as_slice() => {
+                match derive_public(&file.suri, public.len()) {
+                    Ok(derived) if derived == public => {
                         keys.insert((KeyTypeId(kt), public), file.suri);
                     }
                     _ => {
@@ -103,8 +117,7 @@ impl QvKeystore {
     }
 
     fn insert_pq(&self, key_type: KeyTypeId, suri: &str, public: &[u8]) -> Result<(), String> {
-        let pair = block_seal::Pair::from_string(suri, None).map_err(|e| format!("{e:?}"))?;
-        if pair.public().as_ref() != public {
+        if derive_public(suri, public.len())? != public {
             return Err("secret URI does not derive the given public key".into());
         }
         if let Some(dir) = &self.dir {
@@ -131,6 +144,28 @@ impl QvKeystore {
             .write()
             .insert((key_type, public.to_vec()), suri.to_string());
         Ok(())
+    }
+
+    /// Dual (ML-DSA-87 + SLH-DSA) signature with an attestation key; ~0.6 s.
+    fn sign_dual(
+        &self,
+        key_type: KeyTypeId,
+        public: &[u8],
+        msg: &[u8],
+    ) -> Result<Option<Vec<u8>>, Error> {
+        let Some(suri) = self.pq.read().get(&(key_type, public.to_vec())).cloned() else {
+            return Ok(None);
+        };
+        let keypair = attestation::keypair_from_suri(&suri).map_err(Error::Other)?;
+        if keypair.public().to_bytes() != public {
+            return Err(Error::Other(
+                "stored key does not match its public key".into(),
+            ));
+        }
+        let sig = keypair
+            .sign(msg, attestation::CONTEXT)
+            .map_err(|e| Error::Other(format!("dual signing failed: {e}")))?;
+        Ok(Some(sig.to_bytes()))
     }
 
     fn sign_pq(
@@ -205,8 +240,18 @@ impl Keystore for QvKeystore {
         public: &[u8],
         msg: &[u8],
     ) -> Result<Option<Vec<u8>>, Error> {
+        if crypto_id == attestation::CRYPTO_ID {
+            return if public.len() == attestation::PUBLIC_LEN {
+                self.sign_dual(id, public, msg)
+            } else {
+                Ok(None)
+            };
+        }
         match SCHEMES.iter().find(|(cid, _)| *cid == crypto_id) {
-            Some((_, context)) => self.sign_pq(id, public, msg, context),
+            Some((_, context)) if public.len() == PUBLIC_LEN => {
+                self.sign_pq(id, public, msg, context)
+            }
+            Some(_) => Ok(None),
             None => self.inner.sign_with(id, crypto_id, public, msg),
         }
     }
@@ -461,6 +506,53 @@ mod tests {
             .unwrap();
         let sig = block_seal::Signature::try_from(&sig[..]).unwrap();
         assert!(block_seal::Pair::verify(&sig, b"hash", &p.public()));
+    }
+
+    #[test]
+    fn attestation_keys_are_dual_separate_from_consensus_keys_and_persist() {
+        let dir = std::env::temp_dir().join(format!("qv-ks-att-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let ks = ks(Some(dir.clone()));
+        let kp = attestation::keypair_from_suri("//Alice").unwrap();
+        let public = kp.public().to_bytes();
+        assert_eq!(public.len(), attestation::PUBLIC_LEN);
+        // Not the Aura key of the same URI.
+        assert_ne!(&public[1..2593], alice().public().as_ref());
+        ks.insert(attestation::KEY_TYPE, "//Alice", &public)
+            .unwrap();
+        assert!(ks.insert(attestation::KEY_TYPE, "//Bob", &public).is_err());
+
+        let sig = ks
+            .sign_with(
+                attestation::KEY_TYPE,
+                attestation::CRYPTO_ID,
+                &public,
+                b"statement",
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(sig.len(), attestation::SIGNATURE_LEN);
+        assert!(attestation::verify(&public, b"statement", &sig));
+        assert!(!attestation::verify(&public, b"other", &sig));
+        // Each half alone, or a single-scheme crypto id, does not produce a signature.
+        assert_eq!(
+            ks.sign_with(attestation::KEY_TYPE, block_seal::CRYPTO_ID, &public, b"x")
+                .unwrap(),
+            None
+        );
+        // A tampered SLH-DSA half fails although the ML-DSA half is intact.
+        let mut bad = sig.clone();
+        bad[attestation::SIGNATURE_LEN - 10] ^= 1;
+        assert!(!attestation::verify(&public, b"statement", &bad));
+
+        // Reloaded from disk.
+        let reopened = ks_dir(dir.clone());
+        assert_eq!(reopened.keys(attestation::KEY_TYPE).unwrap(), vec![public]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn ks_dir(dir: PathBuf) -> QvKeystore {
+        QvKeystore::open(Arc::new(MemoryKeystore::new()), Some(dir)).unwrap()
     }
 
     #[test]

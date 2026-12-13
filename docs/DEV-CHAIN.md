@@ -105,6 +105,24 @@ curl -s -H 'Content-Type: application/json' -d '{"id":1,"jsonrpc":"2.0","method"
 The relayer is untrusted: the pallet checks proof of work, difficulty and
 timestamps itself.
 
+### Checkpoint attestations
+
+Every validator signs each due checkpoint (dev chains: every settled block; the
+runtime default is every 6th) with its dual key, ML-DSA-87 + SLH-DSA-SHAKE-128s,
+as a feeless transaction. Once 2/3 of the set has signed, the node log shows
+`checkpoints.CheckpointAttested`. Then:
+
+```bash
+./target/release/qv-node attestation status --node http://127.0.0.1:9944
+./target/release/qv-node attestation export --node http://127.0.0.1:9944 \
+  --height 979980 --out 979980.qvatt
+./target/release/qv-node attestation verify 979980.qvatt     # offline
+```
+
+The `.qvatt` file holds the statement (Bitcoin height, hash, MMR root, Quantum
+Vault genesis and block), the attestation set and the signatures; anyone can verify
+it without a node. Pass `--set-hash 0x…` to also pin the expected set.
+
 ### Four validators in Docker
 
 `scripts/testnet.sh build && scripts/testnet.sh up` starts Alice, Bob, Charlie and
@@ -118,8 +136,9 @@ survives one validator down and stalls safely with two. See
 ./target/release/qv-node pq-consensus-key --suri "<mnemonic>//validator//0"
 ```
 
-prints the ML-DSA-87 Aura public key. Insert it into a running node with
-`author_insertKey ["aura", "<suri>", "0x<public key>"]`. `author_rotateKeys`
+prints the ML-DSA-87 Aura public key and the dual checkpoint-attestation key.
+Insert them into a running node with `author_insertKey ["aura", "<suri>", "0x<public key>"]`
+and `author_insertKey ["qvat", "<suri>", "0x<qvat public key>"]`. `author_rotateKeys`
 also works and generates a fresh ML-DSA-87 Aura key.
 
 ## 4. Inspect an account

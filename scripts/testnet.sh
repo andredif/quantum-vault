@@ -3,7 +3,8 @@
 #
 #   scripts/testnet.sh build     cargo build --release -p qv-node + docker image
 #   scripts/testnet.sh up        start the four validators
-#   scripts/testnet.sh status    best / finalised block and peers per node
+#   scripts/testnet.sh status    best / finalised block and peers per node, Bitcoin
+#                                checkpoints and their attestations
 #   scripts/testnet.sh wait N    wait until every running node has finalised block N
 #   scripts/testnet.sh fault     fault-tolerance test (1 of 4 down, then 2 of 4 down)
 #   scripts/testnet.sh relay     start the Bitcoin header relayer (mempool.space -> alice)
@@ -97,6 +98,9 @@ cmd_status() {
   if [ -n "$btc" ]; then
     read -r bbest bsettled <<<"$btc"
     echo "bitcoin light client (alice): best #$bbest, settled #$bsettled"
+    if [ -x target/release/qv-node ]; then
+      target/release/qv-node attestation status --node "http://127.0.0.1:${PORT[alice]}" --last 3 2>/dev/null || true
+    fi
   fi
 }
 

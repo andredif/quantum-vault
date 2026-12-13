@@ -76,6 +76,7 @@ parameter_types! {
 	pub const SettlementDepth: u32 = 6;
 	pub const MaxHeadersPerCall: u32 = 300;
 	pub const MaxForksPerHeight: u32 = 3;
+	pub const MaxAttesters: u32 = 8;
 }
 
 impl pallet_checkpoints::Config for Test {
@@ -84,13 +85,27 @@ impl pallet_checkpoints::Config for Test {
 	type SettlementDepth = SettlementDepth;
 	type MaxHeadersPerCall = MaxHeadersPerCall;
 	type MaxForksPerHeight = MaxForksPerHeight;
+	type MaxAttesters = MaxAttesters;
 	type WeightInfo = ();
 }
 
 pub fn new_test_ext(start: Option<GenesisStart>) -> sp_io::TestExternalities {
+	new_test_ext_with(start, vec![], 0)
+}
+
+pub fn new_test_ext_with(
+	start: Option<GenesisStart>,
+	attestation_members: Vec<sp_core::Bytes>,
+	attestation_interval: u32,
+) -> sp_io::TestExternalities {
 	let storage = RuntimeGenesisConfig {
 		system: Default::default(),
-		checkpoints: pallet_checkpoints::GenesisConfig { start, ..Default::default() },
+		checkpoints: pallet_checkpoints::GenesisConfig {
+			start,
+			attestation_members,
+			attestation_interval,
+			..Default::default()
+		},
 	}
 	.build_storage()
 	.unwrap();

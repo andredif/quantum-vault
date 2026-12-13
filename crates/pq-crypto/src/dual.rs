@@ -85,6 +85,12 @@ impl DualPublicKey {
         Self::new(lattice, hash_based)
     }
 
+    /// The message both halves sign: `fingerprint ‖ message`. Lets a verifier
+    /// check each half separately (e.g. through a host function).
+    pub fn bound_message(&self, message: &[u8]) -> Vec<u8> {
+        bind(&self.fingerprint(), message)
+    }
+
     /// Verify a dual signature. Both halves must be valid.
     pub fn verify(
         &self,

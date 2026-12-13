@@ -1,6 +1,7 @@
 # M3 step 2 — Dual-signature checkpoint attestations
 
-Status: **proposal** (awaiting approval before any code)
+Status: **implemented** (decisions of §8 approved 2026-12-13; see §10 for what
+changed during implementation). Live test on the Docker testnet pending.
 Builds on: [`M3-checkpoints.md`](M3-checkpoints.md) (step 1, Bitcoin light client, done)
 
 ## 1. Why attestations
@@ -161,3 +162,41 @@ SLH-DSA derived from one seed) in a blocking thread, and submits `attest`.
 * Anchoring the hash of each attested statement **into Bitcoin** (OP_RETURN):
   Bitcoin's proof of work would then also timestamp Quantum Vault's statements,
   independently of Quantum Vault's own validators.
+
+## 10. Implementation notes
+
+What differs from the proposal above, and why:
+
+* **`#[pallet::authorize]` instead of `ValidateUnsigned`.** polkadot-sdk stable2611
+  deprecates `ValidateUnsigned` (removal planned for 2027). `attest` is a *general
+  transaction* (no signer, no fee) authorized by `Pallet::authorize_attest`, run by
+  the runtime's `AuthorizeCall` extension both in the pool
+  (`validate_transaction`) and when the block is applied. Same guarantees: an
+  invalid attestation never enters the pool or a block, and costs nothing.
+* **`qv_parent_hash` instead of the Quantum Vault block hash.** The statement is
+  fixed when the checkpoint is settled; the hash of the block doing it is not
+  known inside that block, so the statement carries its parent hash (stored in
+  `Checkpoint::observed_parent_hash`) plus number and timestamp.
+* **Window.** A due checkpoint can be attested while it is among the latest 4 due
+  heights (`ATTESTATION_WINDOW`); older ones are stale for the pool.
+* **Dev / test presets** attest every settled block (`attestation_interval: 1`) so
+  the testnet shows attestations quickly; the runtime default is 6. Root changes it
+  with `set_attestation_interval`.
+* **Keys.** Key type `qvat`, crypto id `qvdu`. The dual key is derived from the
+  validator's secret URI with the hard junction
+  `quantum-vault/checkpoint-attestation`, so it is never equal to the Aura/GRANDPA
+  ML-DSA key of the same URI. `--alice` … insert it automatically;
+  `qv-node pq-consensus-key --suri …` prints it for `author_insertKey ["qvat", …]`.
+  Genesis presets carry precomputed dev keys (`runtime/src/dev_attestation_keys.rs`,
+  checked by a test) because SLH-DSA key generation inside Wasm would be slow.
+* **Node.** `node/src/attestation.rs`: the worker (every finalised block → pending
+  statement for each local member → sign on a separate thread → submit to the
+  local pool), and the CLI `qv-node attestation status | export | verify`.
+* **Sizes.** A `.qvatt` with 4 members and 3 signatures is 48,161 bytes.
+
+Tests: pallet (statement derivation, 3-of-4 threshold, invalid attestations
+rejected by `authorize`, Root-only set/interval changes, `.qvatt` offline
+verification), runtime (dev keys match their derivation, presets, general
+transaction through `Executive`: pool validation, no fee, replay rejected), node
+(offline verification report, export from block bodies against a mock node,
+status).

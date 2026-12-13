@@ -216,6 +216,7 @@ impl pallet_checkpoints::Config for Runtime {
 	/// 200 headers = 16 KB per call.
 	type MaxHeadersPerCall = ConstU32<200>;
 	type MaxForksPerHeight = ConstU32<8>;
+	type MaxAttesters = ConstU32<100>;
 	type WeightInfo = pallet_checkpoints::weights::SubstrateWeight<Runtime>;
 }
 

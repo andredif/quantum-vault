@@ -23,6 +23,14 @@ Plan: [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Status
 
+**M3 step 2: dual-signature checkpoint attestations** ✅ (implemented; live test pending)
+
+* Validators sign each due checkpoint with ML-DSA-87 **and** SLH-DSA-SHAKE-128s
+  (lattice + hash-based: one broken assumption is not enough to forge).
+  Feeless, validated before the pool; 2/3 of the set attests a checkpoint.
+* `qv-node attestation export | verify`: a self-contained `.qvatt` file anyone
+  can check offline.
+
 **M3 step 1: Bitcoin checkpoints** ✅ (2,224 mainnet headers relayed live, across a difficulty retarget)
 
 * `pallet-checkpoints` verifies Bitcoin headers on chain (proof of work,
@@ -128,7 +136,7 @@ crates/p2p-tests/      end-to-end tests of the post-quantum P2P handshake (M2)
 runtime/               FRAME runtime with PQ transaction signatures (M1)
 node/                  node binary, pq-account / pq-transfer commands (M1)
 docker/                four-validator Docker testnet (see docker/README.md)
-pallets/checkpoints/   Bitcoin header light client + MMR of settled blocks (M3)
+pallets/checkpoints/   Bitcoin header light client, MMR of settled blocks, attestations (M3)
 scripts/               pq-transfer.sh, benchmark-overhead.sh, check-vendor.sh, testnet.sh
 vendor/                patched upstream crates (sp-consensus-grandpa, snow, litep2p, sc-network) + patches
 docs/                  architecture, roadmap, dev-chain guide

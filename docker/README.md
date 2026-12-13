@@ -68,6 +68,18 @@ follows new blocks every minute. On the way it crosses the difficulty retarget a
 979,776, which the pallet recomputes on chain. Every node checks every header:
 the relayer is untrusted.
 
+Each validator then attests the settled checkpoints with its dual key (ML-DSA-87 +
+SLH-DSA). `scripts/testnet.sh status` shows the last three, e.g.
+`bitcoin #979984: 4/4 attested`. To export one and check it offline:
+
+```bash
+./target/release/qv-node attestation export --height 979984 --out 979984.qvatt
+./target/release/qv-node attestation verify 979984.qvatt
+```
+
+After pulling a change to the genesis (as with M3 step 2), restart from scratch:
+`scripts/testnet.sh down -v && scripts/testnet.sh build && scripts/testnet.sh up`.
+
 ## Fault-tolerance test
 
 `scripts/testnet.sh fault` checks GRANDPA's safety/liveness threshold with

@@ -295,6 +295,72 @@ pub mod grandpa {
     sp_application_crypto::app_crypto!(finality_vote, sp_core::crypto::key_types::GRANDPA);
 }
 
+/// Checkpoint attestation keys (M3 step 2): **dual** ML-DSA-87 + SLH-DSA-SHAKE-128s
+/// keys, kept by [`crate::keystore::QvKeystore`] under the `qvat` key type and used
+/// by the node's attestation worker (they are not runtime session keys).
+pub mod attestation {
+    use alloc::vec::Vec;
+    use qv_pq_crypto::dual::{DualPublicKey, DualSignature};
+    use sp_core::crypto::{CryptoTypeId, KeyTypeId};
+
+    /// Key type of attestation keys in the keystore.
+    pub const KEY_TYPE: KeyTypeId = KeyTypeId(*b"qvat");
+    /// Crypto id that asks [`crate::keystore::QvKeystore::sign_with`] for a dual signature.
+    pub const CRYPTO_ID: CryptoTypeId = CryptoTypeId(*b"qvdu");
+    /// FIPS 204 / 205 context of attestations.
+    pub const CONTEXT: &[u8] = qv_pq_crypto::context::CHECKPOINT;
+    /// Encoded dual public key: (1 + 2592) + (1 + 32) bytes.
+    pub const PUBLIC_LEN: usize = 2626;
+    /// Encoded dual signature: (1 + 4627) + (1 + 7856) bytes.
+    pub const SIGNATURE_LEN: usize = 12485;
+    /// Hard derivation junction: the attestation key of a secret URI differs from its
+    /// Aura/GRANDPA key (whose root is the URI itself).
+    pub const DERIVATION: &[u8] = b"quantum-vault/checkpoint-attestation";
+
+    /// Verify a dual attestation signature. Usable from the runtime: each half is
+    /// checked natively through the `qv_crypto::verify` host function.
+    pub fn verify(public: &[u8], message: &[u8], signature: &[u8]) -> bool {
+        if public.len() != PUBLIC_LEN || signature.len() != SIGNATURE_LEN {
+            return false;
+        }
+        let (Ok(pk), Ok(sig)) = (
+            DualPublicKey::from_bytes(public),
+            DualSignature::from_bytes(signature),
+        ) else {
+            return false;
+        };
+        let bound: Vec<u8> = pk.bound_message(message);
+        crate::host::qv_crypto::verify(
+            &pk.lattice().to_bytes(),
+            &bound,
+            CONTEXT,
+            &sig.lattice().to_bytes(),
+        ) && crate::host::qv_crypto::verify(
+            &pk.hash_based().to_bytes(),
+            &bound,
+            CONTEXT,
+            &sig.hash_based().to_bytes(),
+        )
+    }
+
+    /// Dual keypair of a secret URI (`//Alice`, a mnemonic, `0x<seed>`…).
+    #[cfg(feature = "std")]
+    pub fn keypair_from_suri(
+        suri: &str,
+    ) -> Result<qv_pq_crypto::dual::DualKeypair, alloc::string::String> {
+        use sp_core::crypto::Pair as _;
+        let pair = super::block_seal::Pair::from_string(suri, None)
+            .map_err(|e| alloc::format!("{e:?}"))?;
+        let secret: [u8; 32] = pair
+            .to_raw_vec()
+            .try_into()
+            .map_err(|_| "unexpected secret length")?;
+        let root = qv_pq_crypto::SecretRoot::from_secret(secret).derive_hard(DERIVATION);
+        qv_pq_crypto::dual::DualKeypair::from_root(&root, qv_pq_crypto::SigAlgorithm::MlDsa87)
+            .map_err(|e| alloc::format!("{e}"))
+    }
+}
+
 /// All consensus crypto ids handled by the Quantum Vault keystore, with their contexts.
 pub const SCHEMES: &[(CryptoTypeId, &[u8])] = &[
     (block_seal::CRYPTO_ID, block_seal::CONTEXT),

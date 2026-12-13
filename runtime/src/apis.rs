@@ -190,6 +190,21 @@ impl_runtime_apis! {
 		fn is_halted() -> bool {
 			pallet_checkpoints::Halted::<Runtime>::get()
 		}
+		fn attestation_statement(height: u32) -> Option<pallet_checkpoints::attestation::CheckpointStatement> {
+			pallet_checkpoints::Pallet::<Runtime>::attestation_statement(height)
+		}
+		fn attestation_set() -> (u64, Vec<Vec<u8>>) {
+			pallet_checkpoints::Pallet::<Runtime>::attestation_set()
+		}
+		fn attestations(height: u32) -> Vec<(u16, u32)> {
+			pallet_checkpoints::Attestations::<Runtime>::get(height).into_inner()
+		}
+		fn attestation_interval() -> u32 {
+			pallet_checkpoints::AttestationInterval::<Runtime>::get()
+		}
+		fn pending_attestation(member: u16) -> Option<pallet_checkpoints::attestation::CheckpointStatement> {
+			pallet_checkpoints::Pallet::<Runtime>::pending_attestation(member)
+		}
 	}
 
 	impl frame_system_rpc_runtime_api::AccountNonceApi<Block, AccountId, Nonce> for Runtime {
