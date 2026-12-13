@@ -1,7 +1,7 @@
 # M3 — Checkpoints of Bitcoin, Ethereum and Solana
 
-Status: **step 1 implemented** (13 Dec 2026; decisions of §9 approved), live relay
-test pending. Implementation notes: §12.
+Status: **step 1 implemented and verified live** (13 Dec 2026: 2,224 mainnet headers
+977,761 … 979,984 relayed to the Docker testnet, retarget at 979,776 checked on chain). Implementation notes: §12.
 Target: runtime on polkadot-sdk stable2611; pallet `pallet-checkpoints`
 (`pallets/checkpoints`), relayer `qv-node btc-relay`.
 

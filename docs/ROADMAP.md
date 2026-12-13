@@ -102,7 +102,8 @@ Design: [`docs/design/M3-checkpoints.md`](design/M3-checkpoints.md)
 - [x] Step 1: `pallet-checkpoints` with a Bitcoin header light client (PoW, difficulty, chainwork,
       settlement depth 6, MMR of settled headers), trusted start at mainnet 977,760, and
       `qv-node btc-relay` (Esplora / Bitcoin Core)
-- [ ] Step 1 live: relay mainnet from 977,760 to the tip on the Docker testnet (crosses the 979,776 retarget)
+- [x] Step 1 live (2026-12-13, Docker testnet): relayer submitted 977,761..979,984 (2,224 mainnet headers,
+      across the 979,776 retarget) to the 4 validators; best #979,984, settled #979,978
 - [ ] Step 1 follow-up: benchmarked weights for `submit_headers` (provisional weights now)
 - [ ] Step 2: dual-signature attestations by validators (ML-DSA-87 + SLH-DSA-SHAKE-128s)
 - [ ] Step 3: Ethereum finalized checkpoints

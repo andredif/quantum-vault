@@ -45,6 +45,14 @@ finalized_of() { # node -> finalized number, or empty if the node does not answe
   if [ -n "$n" ]; then echo "$n" | cut -d' ' -f2; fi
 }
 
+# Container state (running, exited, …) or "absent". `docker ps` filters by exact name
+# and object type, unlike a bare `docker inspect` whose partial output on error
+# leaked into the status table.
+container_state() { # node
+  local s; s=$(docker ps -a --filter "name=^qv-$1\$" --format '{{.State}}' 2>/dev/null | head -1)
+  echo "${s:-absent}"
+}
+
 cmd_build() {
   echo "testnet: building qv-node (release)…"
   cargo build --release -p qv-node
@@ -76,7 +84,7 @@ cmd_status() {
   printf '%-8s %-8s %8s %10s %6s\n' node state best finalized peers
   for n in "${NODES[@]}"; do
     local state numbers
-    state=$(docker inspect -f '{{.State.Status}}' "qv-$n" 2>/dev/null || echo absent)
+    state=$(container_state "$n")
     numbers=$(node_numbers "${PORT[$n]}")
     if [ -n "$numbers" ]; then
       read -r best fin peers <<<"$numbers"
@@ -98,7 +106,7 @@ cmd_wait() { # target [timeout-seconds]
   while :; do
     local ok=1 any=0
     for n in "${NODES[@]}"; do
-      [ "$(docker inspect -f '{{.State.Running}}' "qv-$n" 2>/dev/null)" = true ] || continue
+      [ "$(container_state "$n")" = running ] || continue
       any=1
       local f; f=$(finalized_of "$n")
       { [ -n "$f" ] && [ "$f" -ge "$target" ]; } || ok=0

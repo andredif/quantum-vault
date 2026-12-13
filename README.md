@@ -23,7 +23,7 @@ Plan: [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Status
 
-**M3 step 1: Bitcoin checkpoints**: implemented, live relay to run
+**M3 step 1: Bitcoin checkpoints** ✅ (2,224 mainnet headers relayed live, across a difficulty retarget)
 
 * `pallet-checkpoints` verifies Bitcoin headers on chain (proof of work,
   difficulty retargeting, median time past) from a trusted start at mainnet
