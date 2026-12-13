@@ -77,6 +77,34 @@ ML-DSA-87 key and verifies the other's seals on import. With two GRANDPA
 authorities, finality needs **both** votes, so `finalized #N` advances only if
 the ML-DSA votes travel over the network and verify on the other side.
 
+### Bitcoin checkpoints (relayer)
+
+Every chain spec starts `pallet-checkpoints` at Bitcoin mainnet block 977,760.
+To catch it up with Bitcoin, run the relayer against a running node (it signs
+with an ML-DSA-65 account; relaying headers that add work is free):
+
+```bash
+# from a public Esplora API
+./target/release/qv-node btc-relay --node http://127.0.0.1:9944 \
+  --esplora https://mempool.space/api --suri //Ferdie
+# or from your own Bitcoin Core node
+./target/release/qv-node btc-relay --node http://127.0.0.1:9944 \
+  --bitcoind http://127.0.0.1:8332 --bitcoind-cookie ~/.bitcoin/.cookie --suri //Ferdie
+```
+
+`--once` syncs and exits; otherwise it follows the tip every `--interval` seconds.
+Headers go in batches of 200, each in its own extrinsic. Progress in the node log:
+`checkpoints.HeadersImported` / `BlockSettled` events (Polkadot.js Apps, Network →
+Explorer), or via the runtime API:
+
+```bash
+curl -s -H 'Content-Type: application/json' -d '{"id":1,"jsonrpc":"2.0","method":"state_call","params":["CheckpointsApi_settled_tip","0x"]}' http://127.0.0.1:9944
+# result: 0x01 ‖ height (u32 little endian) ‖ block hash (internal byte order)
+```
+
+The relayer is untrusted: the pallet checks proof of work, difficulty and
+timestamps itself.
+
 ### Four validators in Docker
 
 `scripts/testnet.sh build && scripts/testnet.sh up` starts Alice, Bob, Charlie and

@@ -4,6 +4,7 @@
 mod benchmarking;
 mod chain_spec;
 mod cli;
+mod btc_relay;
 mod pq_tools;
 mod command;
 mod rpc;

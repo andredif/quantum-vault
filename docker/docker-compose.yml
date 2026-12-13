@@ -91,6 +91,25 @@ services:
     ports: ["127.0.0.1:9947:9944"]
     volumes: ["dave-data:/data"]
 
+  # Bitcoin header relayer (M3): `scripts/testnet.sh relay` starts it.
+  # Reads mainnet headers from mempool.space and submits them to alice with the
+  # ML-DSA-65 dev account //Ferdie (relaying useful headers is free).
+  relayer:
+    image: quantum-vault-node:local
+    container_name: qv-relayer
+    profiles: [relay]
+    restart: unless-stopped
+    networks: [qv]
+    depends_on: [alice]
+    healthcheck:
+      disable: true
+    command:
+      - btc-relay
+      - --node=http://alice:9944
+      - --esplora=https://mempool.space/api
+      - --suri=//Ferdie
+      - --interval=60
+
 networks:
   qv: {}
 

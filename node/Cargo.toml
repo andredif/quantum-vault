@@ -65,6 +65,10 @@ qv-pq-substrate = { workspace = true, default-features = true }
 frame-benchmarking = { workspace = true, default-features = true, optional = true }
 codec = { workspace = true, default-features = true }
 hex = "0.4"
+# Bitcoin header relayer (`qv-node btc-relay`)
+pallet-checkpoints = { workspace = true, default-features = true }
+serde_json = { workspace = true, default-features = true }
+ureq = { version = "2.12", default-features = false, features = ["tls", "json"] }
 bs58 = "0.5.1"
 qv-pq-p2p = { workspace = true }
 

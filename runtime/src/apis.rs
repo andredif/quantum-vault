@@ -171,6 +171,27 @@ impl_runtime_apis! {
 		}
 	}
 
+	impl pallet_checkpoints::CheckpointsApi<Block> for Runtime {
+		fn best_tip() -> Option<pallet_checkpoints::Tip> {
+			pallet_checkpoints::BestTip::<Runtime>::get()
+		}
+		fn settled_tip() -> Option<pallet_checkpoints::Tip> {
+			pallet_checkpoints::SettledTip::<Runtime>::get()
+		}
+		fn canonical_hash(height: u32) -> Option<sp_core::H256> {
+			pallet_checkpoints::Pallet::<Runtime>::canonical_hash(height)
+		}
+		fn checkpoint(height: u32) -> Option<pallet_checkpoints::Checkpoint> {
+			pallet_checkpoints::Checkpoints::<Runtime>::get(height)
+		}
+		fn mmr_root() -> (sp_core::H256, u64) {
+			pallet_checkpoints::Pallet::<Runtime>::mmr_root()
+		}
+		fn is_halted() -> bool {
+			pallet_checkpoints::Halted::<Runtime>::get()
+		}
+	}
+
 	impl frame_system_rpc_runtime_api::AccountNonceApi<Block, AccountId, Nonce> for Runtime {
 		fn account_nonce(account: AccountId) -> Nonce {
 			System::account_nonce(account)

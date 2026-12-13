@@ -53,6 +53,21 @@ through any node's RPC port, e.g. via charlie:
 RPC=http://127.0.0.1:9946 scripts/pq-transfer.sh //Alice //Bob 10
 ```
 
+## Bitcoin relayer
+
+```bash
+scripts/testnet.sh relay           # start the relayer container (profile `relay`)
+scripts/testnet.sh logs relayer    # follow it
+scripts/testnet.sh status          # adds "bitcoin light client (alice): best #…, settled #…"
+```
+
+The relayer reads Bitcoin mainnet headers from mempool.space and submits them to
+alice, signed with the ML-DSA-65 dev account `//Ferdie`. From the genesis start
+(977,760) it relays about 200 headers per block until it reaches the tip, then
+follows new blocks every minute. On the way it crosses the difficulty retarget at
+979,776, which the pallet recomputes on chain. Every node checks every header:
+the relayer is untrusted.
+
 ## Fault-tolerance test
 
 `scripts/testnet.sh fault` checks GRANDPA's safety/liveness threshold with
@@ -86,4 +101,4 @@ local testnet.
 - `docker/Dockerfile`: runtime image (host-built binary, non-root user, RPC healthcheck).
 - `docker/Dockerfile.dockerignore`: only `target/release/qv-node` enters the build context.
 - `docker/docker-compose.yml`: the four validators, one volume each.
-- `scripts/testnet.sh`: build / up / status / fault / logs / down.
+- `scripts/testnet.sh`: build / up / status / fault / relay / logs / down.

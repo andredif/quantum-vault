@@ -45,7 +45,7 @@ impl From<Algorithm> for SigAlgorithm {
 }
 
 impl SuriArgs {
-	fn keypair(&self) -> Result<Keypair, String> {
+	pub fn keypair(&self) -> Result<Keypair, String> {
 		keypair_from_suri(&self.suri, self.algorithm.into())
 	}
 }
@@ -62,7 +62,7 @@ pub fn keypair_from_suri(suri: &str, algorithm: SigAlgorithm) -> Result<Keypair,
 	Ok(root.derive_path(path).map_err(|e| e.to_string())?.keypair(algorithm))
 }
 
-fn account_of(keypair: &Keypair) -> AccountId {
+pub fn account_of(keypair: &Keypair) -> AccountId {
 	QvSigner::from(keypair.public()).into_account()
 }
 
@@ -219,6 +219,16 @@ pub fn build_transfer(
 		dest: MultiAddress::Id(dest),
 		value: amount,
 	});
+	build_signed(sender, call, nonce, genesis_hash)
+}
+
+/// Sign any runtime call with a post-quantum account key (immortal era).
+pub fn build_signed(
+	sender: &Keypair,
+	call: RuntimeCall,
+	nonce: u32,
+	genesis_hash: H256,
+) -> Result<qv_runtime::UncheckedExtrinsic, String> {
 	let tx_ext: TxExtension = (
 		frame_system::AuthorizeCall::<Runtime>::new(),
 		frame_system::CheckNonZeroSender::<Runtime>::new(),

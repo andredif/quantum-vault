@@ -6,7 +6,8 @@
 #   scripts/testnet.sh status    best / finalised block and peers per node
 #   scripts/testnet.sh wait N    wait until every running node has finalised block N
 #   scripts/testnet.sh fault     fault-tolerance test (1 of 4 down, then 2 of 4 down)
-#   scripts/testnet.sh logs [n]  follow the logs (all nodes, or one: alice|bob|charlie|dave)
+#   scripts/testnet.sh relay     start the Bitcoin header relayer (mempool.space -> alice)
+#   scripts/testnet.sh logs [n]  follow the logs (all nodes, or one: alice|bob|charlie|dave|relayer)
 #   scripts/testnet.sh down [-v] stop the testnet (-v also deletes the chain data)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -57,6 +58,20 @@ cmd_up() {
   echo "testnet: started; RPC on 127.0.0.1:9944 (alice) … 9947 (dave). 'scripts/testnet.sh status' to watch."
 }
 
+# Bitcoin light client state via the runtime API: "best settled" heights.
+bitcoin_numbers() { # port
+  local best settled
+  best=$(rpc "$1" state_call '["CheckpointsApi_best_tip","0x"]') || return 0
+  settled=$(rpc "$1" state_call '["CheckpointsApi_settled_tip","0x"]') || return 0
+  python3 - "$best" "$settled" <<'PY'
+import json, sys
+def height(r):
+    b = bytes.fromhex(json.loads(r)["result"][2:])
+    return int.from_bytes(b[1:5], "little") if b and b[0] == 1 else "-"
+print(height(sys.argv[1]), height(sys.argv[2]))
+PY
+}
+
 cmd_status() {
   printf '%-8s %-8s %8s %10s %6s\n' node state best finalized peers
   for n in "${NODES[@]}"; do
@@ -70,6 +85,11 @@ cmd_status() {
       printf '%-8s %-8s %8s %10s %6s\n' "$n" "$state" - - -
     fi
   done
+  local btc; btc=$(bitcoin_numbers "${PORT[alice]}")
+  if [ -n "$btc" ]; then
+    read -r bbest bsettled <<<"$btc"
+    echo "bitcoin light client (alice): best #$bbest, settled #$bsettled"
+  fi
 }
 
 cmd_wait() { # target [timeout-seconds]
@@ -138,7 +158,9 @@ case "${1:-}" in
   status) cmd_status ;;
   wait) cmd_wait "${2:?block number}" "${3:-180}" ;;
   fault) cmd_fault ;;
-  logs) shift; "${COMPOSE[@]}" logs -f --tail=50 "$@" ;;
-  down) shift; "${COMPOSE[@]}" down "$@" ;;
-  *) sed -n '2,10p' "$0"; exit 1 ;;
+  relay) "${COMPOSE[@]}" --profile relay up -d relayer
+         echo "testnet: relayer started; 'scripts/testnet.sh logs relayer' to follow it" ;;
+  logs) shift; "${COMPOSE[@]}" --profile relay logs -f --tail=50 "$@" ;;
+  down) shift; "${COMPOSE[@]}" --profile relay down "$@" ;;
+  *) sed -n '2,11p' "$0"; exit 1 ;;
 esac

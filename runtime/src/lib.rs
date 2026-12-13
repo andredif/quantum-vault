@@ -208,4 +208,8 @@ mod runtime {
 
 	#[runtime::pallet_index(6)]
 	pub type Sudo = pallet_sudo;
+
+	/// Checkpoints of source chains (M3): Bitcoin header light client + MMR.
+	#[runtime::pallet_index(7)]
+	pub type Checkpoints = pallet_checkpoints;
 }

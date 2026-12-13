@@ -208,3 +208,14 @@ impl pallet_sudo::Config for Runtime {
 	type WeightInfo = pallet_sudo::weights::SubstrateWeight<Runtime>;
 }
 
+impl pallet_checkpoints::Config for Runtime {
+	type Network = pallet_checkpoints::btc::Mainnet;
+	type UnixTime = pallet_timestamp::Pallet<Runtime>;
+	/// A Bitcoin block is settled (checkpointed, appended to the MMR) 6 blocks deep.
+	type SettlementDepth = ConstU32<6>;
+	/// 200 headers = 16 KB per call.
+	type MaxHeadersPerCall = ConstU32<200>;
+	type MaxForksPerHeight = ConstU32<8>;
+	type WeightInfo = pallet_checkpoints::weights::SubstrateWeight<Runtime>;
+}
+

@@ -23,6 +23,15 @@ Plan: [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Status
 
+**M3 step 1: Bitcoin checkpoints**: implemented, live relay to run
+
+* `pallet-checkpoints` verifies Bitcoin headers on chain (proof of work,
+  difficulty retargeting, median time past) from a trusted start at mainnet
+  block 977,760, settles blocks 6 deep and appends them to a Merkle Mountain
+  Range: the checkpoints that M4's proof bundles will point to.
+* `qv-node btc-relay` relays headers from Esplora or Bitcoin Core with an
+  ML-DSA-signed extrinsic; useful relaying is free.
+
 **M2 step 5: four-validator Docker testnet** ✅ (fault test PASS: finality with 3/4, safe stall with 2/4, recovery)
 
 * `scripts/testnet.sh up` starts Alice, Bob, Charlie and Dave (`local4`);
@@ -119,6 +128,7 @@ crates/p2p-tests/      end-to-end tests of the post-quantum P2P handshake (M2)
 runtime/               FRAME runtime with PQ transaction signatures (M1)
 node/                  node binary, pq-account / pq-transfer commands (M1)
 docker/                four-validator Docker testnet (see docker/README.md)
+pallets/checkpoints/   Bitcoin header light client + MMR of settled blocks (M3)
 scripts/               pq-transfer.sh, benchmark-overhead.sh, check-vendor.sh, testnet.sh
 vendor/                patched upstream crates (sp-consensus-grandpa, snow, litep2p, sc-network) + patches
 docs/                  architecture, roadmap, dev-chain guide

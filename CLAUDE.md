@@ -14,7 +14,8 @@ cargo test -p qv-pq-crypto -p qv-pq-substrate  # fast loop for crypto work (~30 
 cargo test --release -p qv-pq-p2p             # P2P KEM + identity (release: HQC is slow in debug)
 SKIP_WASM_BUILD=1 cargo test -p qv-p2p-tests  # two litep2p nodes over the PQ handshake
 scripts/check-vendor.sh [--regen]             # vendored crates = upstream + vendor/<crate>.patch
-scripts/testnet.sh build|up|status|fault|down # 4-validator Docker testnet (docker/README.md)
+scripts/testnet.sh build|up|status|fault|relay|down # 4-validator Docker testnet (docker/README.md)
+cargo test -p pallet-checkpoints              # Bitcoin light client, MMR (real mainnet vectors)
 SKIP_WASM_BUILD=1 cargo test -p qv-runtime --test pq_transfer
 cargo clippy -p qv-pq-crypto --all-targets -- -D warnings   # must be clean
 cargo fmt --check -p qv-pq-crypto -p qv-pq-substrate        # runtime/node keep upstream tab style
@@ -78,6 +79,11 @@ python3 tools/derive_reference.py "<mnemonic>" "<passphrase>" "//path" 0x01
     without a post-quantum design. Changing a KEM parameter or encoding changes
     the wire: bump `qv_pq_p2p::PROTOCOL_VERSION` (the KAT in `kem.rs` flags it). Validator sets above ~100 need the GRANDPA
     gossip cap raised first (`docs/design/M2-pq-finality.md` §5).
+18. **Checkpoint history is append-only.** Never rewrite or delete settled
+    Bitcoin blocks, the MMR or `Checkpoints`; a deep reorganisation halts
+    settlement, it does not move it. Header fixtures must be real mainnet data,
+    verified by the tests (hash, proof of work, linkage) and cross-checked on a
+    second explorer.
 
 ## Layout
 
@@ -91,6 +97,9 @@ vendor/snow, vendor/litep2p      Noise XXhfs + QvKem768h, ML-DSA node identity (
 vendor/sc-network/               node key -> ML-DSA identity, WebRTC refused
 crates/p2p-tests/tests/          end-to-end tests of the PQ handshake through litep2p's API
 docker/                          4-validator testnet: Dockerfile, docker-compose.yml (chain spec local4)
+pallets/checkpoints/             Bitcoin header light client (btc.rs), MMR (mmr.rs), trusted start (mainnet.rs)
+pallets/checkpoints/fixtures/    real mainnet headers, verified by the tests
+node/src/btc_relay.rs            `qv-node btc-relay`: Esplora / Bitcoin Core -> submit_headers
 crates/pq-substrate/src/keystore.rs    QvKeystore (LocalKeystore wrapper for ML-DSA keys)
 runtime/src/lib.rs               Signature = QvSignature
 runtime/src/genesis_config_presets.rs   PQ dev accounts endowed

@@ -99,8 +99,11 @@ Step 4: post-quantum P2P (design: [`docs/design/M2-pq-p2p.md`](design/M2-pq-p2p.
 
 Design: [`docs/design/M3-checkpoints.md`](design/M3-checkpoints.md)
 
-- [ ] Step 1: `pallet-checkpoints` with a Bitcoin header light client (PoW, difficulty, chainwork,
-      settlement depth, MMR of settled headers) + `qv-relayer` (Esplora / Bitcoin Core)
+- [x] Step 1: `pallet-checkpoints` with a Bitcoin header light client (PoW, difficulty, chainwork,
+      settlement depth 6, MMR of settled headers), trusted start at mainnet 977,760, and
+      `qv-node btc-relay` (Esplora / Bitcoin Core)
+- [ ] Step 1 live: relay mainnet from 977,760 to the tip on the Docker testnet (crosses the 979,776 retarget)
+- [ ] Step 1 follow-up: benchmarked weights for `submit_headers` (provisional weights now)
 - [ ] Step 2: dual-signature attestations by validators (ML-DSA-87 + SLH-DSA-SHAKE-128s)
 - [ ] Step 3: Ethereum finalized checkpoints
 - [ ] Step 4: Solana rooted slots

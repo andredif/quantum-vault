@@ -1,8 +1,9 @@
 # M3 — Checkpoints of Bitcoin, Ethereum and Solana
 
-Status: **proposal** (awaiting approval before any code)
-Target: runtime on polkadot-sdk stable2611; new pallet `pallet-checkpoints`,
-new relayer binary `qv-relayer`.
+Status: **step 1 implemented** (13 Dec 2026; decisions of §9 approved), live relay
+test pending. Implementation notes: §12.
+Target: runtime on polkadot-sdk stable2611; pallet `pallet-checkpoints`
+(`pallets/checkpoints`), relayer `qv-node btc-relay`.
 
 ## 1. Goal
 
@@ -128,14 +129,16 @@ extrinsic from any post-quantum account:
 * weight per header: two SHA-256d of 80 bytes, a few storage reads and writes,
   amortised settlement; measured with the benchmark framework.
 
-`qv-relayer` (new binary in `relayer/`):
+`qv-node btc-relay` (implemented as a node subcommand rather than a separate
+`qv-relayer` binary: it reuses the node's ML-DSA extrinsic signing and runtime types):
 
 * reads headers from an **Esplora** HTTP API (mempool.space, Blockstream, or a
   self-hosted one) **or** a **Bitcoin Core** RPC endpoint;
 * compares with the pallet's best tip (RPC `state_call` / storage), submits the
   missing headers in batches, follows reorgs, retries;
 * signs with an ML-DSA-65 account (the same SURIs as `qv-node pq-transfer`);
-* `--once` mode for scripts and CI, daemon mode with Prometheus metrics.
+* `--once` mode for scripts and CI, daemon mode (`--interval`); Prometheus
+  metrics come with step 5 (monitoring).
 
 ## 7. Events, queries, errors
 
@@ -194,3 +197,46 @@ recorded and attested *before* it count.
 * Transaction/UTXO inclusion proof format and the bundle (M4).
 * Relayer incentives beyond free fees.
 * Bitcoin testnet4/signet support (the network parameters make it possible).
+
+## 12. Implementation notes (step 1, 13 Dec 2026)
+
+**Code.** `pallets/checkpoints`: `btc.rs` (header parsing, SHA-256d, compact
+targets, work, retargeting, median time past), `mmr.rs` (on-chain append/root,
+off-chain `MmrBuilder` with proofs, `verify`), `lib.rs` (storage, calls, events,
+genesis, `CheckpointsApi`), `mainnet.rs` (trusted start), `weights.rs`.
+Runtime: pallet index 7, `SettlementDepth = 6`, `MaxHeadersPerCall = 200`,
+`MaxForksPerHeight = 8`, `UnixTime = Timestamp`. Relayer: `node/src/btc_relay.rs`.
+
+**Trusted start.** Mainnet blocks 977,750 … 977,760 (977,760 is the retarget
+boundary of epoch 485). Fetched from mempool.space; hashes of 977,760, 977,770 and
+975,744 cross-checked on blockstream.info; every fixture header is verified in the
+tests (SHA-256d = hash, proof of work, linkage). The retarget of 977,760 is
+recomputed from real data (epoch 975,744 … 977,759) and matches the mainnet bits.
+Chainwork is relative to the start: only differences matter for fork choice.
+
+**Window.** The pallet keeps the unsettled blocks plus the settled tip and the 10
+blocks below it (median time past of the next headers); lower heights, forks
+included, are pruned as blocks settle. A fork can attach anywhere in the window;
+a heavier fork that does not extend the settled tip halts settlement.
+
+**Bounded settlement.** A call settles at most one block per submitted header,
+so its weight is bounded; a backlog left by a halt is worked off by later calls.
+
+**Fees.** Measured end to end: relaying 10 real headers with an ML-DSA-65 signed
+extrinsic costs nothing (`Pays::No`); re-submitting known headers fails with
+`Duplicate` and pays the fee.
+
+**Weights: provisional.** `weights.rs` prices the storage accesses of the code path
+with `RocksDbWeight` plus a generous compute term. A full call (200 headers + 200
+settlements) is ~373 ms of the 1.3 s normal-class extrinsic limit. To be replaced by
+`frame-benchmarking` results.
+
+**Tests.** Pallet: 24 (consensus vectors from real mainnet headers, real retarget,
+genesis header hash, compact/work vectors; synthetic regtest chains for forks,
+reorgs, deep-reorg halt and resume, pruning, MMR against an independent rebuild
+with proofs for every leaf, fee rules, fork bound; a mined 2016-block epoch for the
+retarget boundary). Runtime: 5 (genesis start, ML-DSA-signed relay of real
+headers, fees, presets, block fit). Relayer: 6 (Esplora and Bitcoin Core sources
+against mock servers, header rebuild byte for byte, reorg walk-back, a full
+`sync_once` round against a mock node that decodes the submitted extrinsics).
+

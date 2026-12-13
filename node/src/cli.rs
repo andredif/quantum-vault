@@ -51,6 +51,9 @@ pub enum Subcommand {
 	/// Show the post-quantum (ML-DSA-87) PeerId of a node key, e.g. for `--bootnodes`.
 	P2pPeerId(crate::pq_tools::P2pPeerIdCmd),
 
+	/// Relay Bitcoin headers (Esplora or Bitcoin Core) to `pallet-checkpoints`.
+	BtcRelay(crate::btc_relay::BtcRelayCmd),
+
 	/// Build an ML-DSA-signed balance transfer and print it as hex
 	/// (submit it with `author_submitExtrinsic`).
 	PqTransfer(crate::pq_tools::PqTransferCmd),
