@@ -122,7 +122,9 @@ Design: [`docs/design/M3-checkpoints.md`](design/M3-checkpoints.md)
 - [x] Step 4: Solana checkpoints, phase 1: finalized blocks at grid slots observed from ≥ 2 RPC
       providers per validator and recorded when 2/3 of the set agree (`Attested`), Solana MMR,
       attestations; design: [`docs/design/M3-solana.md`](design/M3-solana.md)
-- [ ] Step 4 live: the Docker testnet records and attests Solana checkpoints
+- [x] Step 4 live (2026-12-14, Docker testnet): Solana mainnet slots 481,478,550 / 700 / 850 observed
+      from two public RPC providers, recorded by 2/3 agreement and attested 4/4, alongside Bitcoin and
+      Ethereum
 - [ ] Step 4 phase 2: Alpenglow finalization certificates verified on chain (`Certified`), once
       Solana commits to its validator set on chain
 - [ ] Step 5: monitoring (checkpoint lag, depth)

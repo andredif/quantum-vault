@@ -23,7 +23,7 @@ Plan: [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Status
 
-**M3 step 4: Solana checkpoints, phase 1** ✅ (implemented; live test pending)
+**M3 step 4: Solana checkpoints, phase 1** ✅ (verified live: mainnet slots recorded and attested 4/4)
 
 * Validators observe finalized Solana blocks at grid slots from at least two
   RPC providers each; 2/3 agreeing records a checkpoint in a Solana MMR, labelled

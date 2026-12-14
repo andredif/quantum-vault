@@ -1,7 +1,7 @@
 # M3 step 4 — Solana checkpoints
 
 Status: **phase 1 implemented** (decisions of §6 approved 2026-12-14; §7 has
-the implementation notes). Live test on the Docker testnet pending.
+the implementation notes). Verified live on the Docker testnet (2026-12-14).
 Builds on: `M3-checkpoints.md` (Bitcoin), `M3-ethereum.md` (Ethereum),
 `M3-attestations.md` (dual-signature attestations), all live.
 
