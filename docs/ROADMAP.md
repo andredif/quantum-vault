@@ -111,7 +111,8 @@ Design: [`docs/design/M3-checkpoints.md`](design/M3-checkpoints.md)
       design: [`docs/design/M3-attestations.md`](design/M3-attestations.md)
 - [x] Step 2 live (2026-12-14, Docker testnet): Bitcoin #980,102 and #980,103 attested 4/4 by the
       validators; `.qvatt` of #980,103 (4 dual signatures, 60,650 bytes) exported and verified offline
-- [ ] Step 3: Ethereum finalized checkpoints
+- [ ] Step 3: Ethereum finalized checkpoints (sync-committee light client);
+      design: [`docs/design/M3-ethereum.md`](design/M3-ethereum.md)
 - [ ] Step 4: Solana rooted slots
 - [ ] Step 5: monitoring (checkpoint lag, depth)
 
