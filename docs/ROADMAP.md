@@ -119,7 +119,8 @@ Design: [`docs/design/M3-checkpoints.md`](design/M3-checkpoints.md)
       period-1937 rotation to live mainnet finality (slot 15,869,440); Ethereum and Bitcoin checkpoints
       attested 4/4 side by side; `.qvatt` of slot 15,869,440 exported and verified
 - [ ] Step 3 follow-up: Gloas (Glamsterdam) light-client format, tested on Hoodi; benchmarked weights
-- [ ] Step 4: Solana rooted slots
+- [ ] Step 4: Solana checkpoints (phase 1: observations attested by the validator set)
+      design: [`docs/design/M3-solana.md`](design/M3-solana.md)
 - [ ] Step 5: monitoring (checkpoint lag, depth)
 
 ## M4 — Key bindings
