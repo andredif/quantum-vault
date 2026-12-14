@@ -68,6 +68,12 @@ follows new blocks every minute. On the way it crosses the difficulty retarget a
 979,776, which the pallet recomputes on chain. Every node checks every header:
 the relayer is untrusted.
 
+`scripts/testnet.sh relay` also starts `eth-relayer`: Ethereum mainnet finality
+from a beacon API (`QV_BEACON=<url>` to use another one) to alice, signed by
+`//Eve`. It first catches up the sync committee periods since the genesis start
+(slot 15,859,712, one update per ~27 h period), then follows finality every epoch;
+`scripts/testnet.sh status` adds `ethereum light client (alice): finalized slot …`.
+
 Each validator then attests the settled checkpoints with its dual key (ML-DSA-87 +
 SLH-DSA). `scripts/testnet.sh status` shows the last three, e.g.
 `bitcoin #979984: 4/4 attested`. To export one and check it offline:

@@ -193,6 +193,8 @@ What differs from the proposal above, and why:
   statement for each local member → sign on a separate thread → submit to the
   local pool), and the CLI `qv-node attestation status | export | verify`.
 * **Sizes.** A `.qvatt` with 4 members and 3 signatures is 48,161 bytes.
+* **Several sources (M3 step 3).** Storage, interval and runtime API are keyed by
+  source (1 = Bitcoin, 2 = Ethereum); see `M3-ethereum.md` §8.
 
 Tests: pallet (statement derivation, 3-of-4 threshold, invalid attestations
 rejected by `authorize`, Root-only set/interval changes, `.qvatt` offline

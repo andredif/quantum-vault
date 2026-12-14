@@ -110,6 +110,24 @@ services:
       - --suri=//Ferdie
       - --interval=60
 
+  # Ethereum light-client relayer: finalized checkpoints from a beacon API
+  # (QV_BEACON to use another endpoint, e.g. your own beacon node).
+  eth-relayer:
+    image: quantum-vault-node:local
+    container_name: qv-eth-relayer
+    profiles: [relay]
+    restart: unless-stopped
+    networks: [qv]
+    depends_on: [alice]
+    healthcheck:
+      disable: true
+    command:
+      - eth-relay
+      - --node=http://alice:9944
+      - --beacon=${QV_BEACON:-https://ethereum-beacon-api.publicnode.com}
+      - --suri=//Eve
+      - --interval=60
+
 networks:
   qv: {}
 

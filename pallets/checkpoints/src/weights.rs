@@ -16,7 +16,22 @@ pub trait WeightInfo {
 	/// `attest`: dual signature verification (ML-DSA-87 + SLH-DSA, ~1 ms natively
 	/// through the host function) plus the statement derivation.
 	fn attest() -> Weight;
+	/// `submit_eth_update`: BLS `fast_aggregate_verify` (absent keys aggregated,
+	/// 2 pairings), SSZ hashing of headers and up to one sync committee, Merkle
+	/// branches, decompression of 512 keys on a committee change.
+	fn submit_eth_update() -> Weight;
 }
+
+/// Compute of `submit_eth_update`, provisional: Snowbridge benchmarks the same
+/// primitives at ~26 ms (finality update) and ~122 ms (with a committee); we take
+/// the committee case for every call, rounded up.
+const ETH_UPDATE_COMPUTE_PS: u64 = 150_000_000_000; // 150 ms
+/// Reads: halted, network, finalized, two committees, MMR peaks/size; writes:
+/// committees, finalized, MMR, checkpoint, slot index, events.
+const ETH_UPDATE_READS: u64 = 7;
+const ETH_UPDATE_WRITES: u64 = 8;
+/// Proof size: two prepared committees (~2 × 75 KB) plus the rest.
+const ETH_UPDATE_PROOF: u64 = 200_000;
 
 /// Compute of `attest`: two host-function verifications (~0.8 ms measured) with a
 /// 2.5x margin, statement derivation and encoding.
@@ -69,6 +84,11 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 			// member key 2.6 KB + statement + attestations list
 			.saturating_add(Weight::from_parts(0, 8_000))
 	}
+
+	fn submit_eth_update() -> Weight {
+		Weight::from_parts(ETH_UPDATE_COMPUTE_PS, ETH_UPDATE_PROOF)
+			.saturating_add(T::DbWeight::get().reads_writes(ETH_UPDATE_READS, ETH_UPDATE_WRITES))
+	}
 }
 
 impl WeightInfo for () {
@@ -80,5 +100,8 @@ impl WeightInfo for () {
 	}
 	fn attest() -> Weight {
 		Weight::from_parts(ATTEST_COMPUTE_PS, 0)
+	}
+	fn submit_eth_update() -> Weight {
+		Weight::from_parts(ETH_UPDATE_COMPUTE_PS, ETH_UPDATE_PROOF)
 	}
 }

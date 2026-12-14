@@ -102,6 +102,10 @@ pallets/checkpoints/fixtures/    real mainnet headers, verified by the tests
 node/src/btc_relay.rs            `qv-node btc-relay`: Esplora / Bitcoin Core -> submit_headers
 pallets/checkpoints/src/attestation.rs  checkpoint statement, `.qvatt` file format + offline verification
 node/src/attestation.rs          attestation worker (validators) + `qv-node attestation status|export|verify`
+pallets/checkpoints/src/eth.rs   Ethereum sync-committee light client (pure verification + beacon API JSON)
+pallets/checkpoints/src/eth_mainnet.rs  genesis start (fixtures/eth/genesis-bootstrap.scale, checked by tests)
+pallets/checkpoints/fixtures/eth/  real mainnet light-client data (scripts/fetch-eth-fixtures.sh)
+node/src/eth_relay.rs            `qv-node eth-relay`: beacon light-client API -> submit_eth_update
 runtime/src/dev_attestation_keys.rs  precomputed dev dual keys (checked by runtime/tests/checkpoints.rs)
 crates/pq-substrate/src/keystore.rs    QvKeystore (LocalKeystore wrapper for ML-DSA keys)
 runtime/src/lib.rs               Signature = QvSignature

@@ -152,6 +152,61 @@ fn every_preset_starts_the_bitcoin_light_client() {
 }
 
 #[test]
+fn every_preset_starts_the_ethereum_light_client() {
+    let expected = format!("0x{}", hex::encode(pallet_checkpoints::eth_mainnet::GENESIS_BOOTSTRAP));
+    for preset in genesis_config_presets::preset_names() {
+        let patch: serde_json::Value =
+            serde_json::from_slice(&genesis_config_presets::get_preset(&preset).unwrap()).unwrap();
+        assert_eq!(patch["checkpoints"]["ethBootstrap"], expected.as_str(), "{preset:?}");
+    }
+    dev_ext().execute_with(|| {
+        let s = Checkpoints::eth_sync_state().expect("started at genesis");
+        assert_eq!((s.finalized_slot, s.period, s.next_committee_known), (15_859_712, 1936, false));
+    });
+}
+
+fn eth_fixture(name: &str) -> serde_json::Value {
+    let path = format!("{}/../pallets/checkpoints/fixtures/eth/{name}", env!("CARGO_MANIFEST_DIR"));
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+#[test]
+fn ml_dsa_signed_ethereum_updates_from_mainnet_are_free_and_recorded() {
+    use frame_support::dispatch::{DispatchClass, GetDispatchInfo};
+    use pallet_checkpoints::eth;
+    let mut updates: Vec<eth::Update> = eth_fixture("updates.json")
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|u| eth::json::update(u).unwrap())
+        .collect();
+    updates.push(eth::json::update(&eth_fixture("finality_update.json")).unwrap());
+    dev_ext().execute_with(|| {
+        // After the fixtures' slots (the "not from the future" rule).
+        pallet_timestamp::Now::<Runtime>::put(1_800_000_000_000u64);
+        let bob = dev::account("Bob");
+        let before = Balances::free_balance(&bob);
+        let limits = <Runtime as frame_system::Config>::BlockWeights::get();
+        let max_extrinsic = limits.get(DispatchClass::Normal).max_extrinsic.unwrap();
+        for (nonce, u) in updates.into_iter().enumerate() {
+            let call = RuntimeCall::Checkpoints(pallet_checkpoints::Call::submit_eth_update { update: Box::new(u) });
+            assert!(call.get_dispatch_info().call_weight.all_lte(max_extrinsic));
+            let xt = signed("Bob", call, nonce as u32);
+            println!("eth update extrinsic: {} bytes", xt.encode().len());
+            let xt = UncheckedExtrinsic::decode(&mut &xt.encode()[..]).unwrap();
+            assert_ok!(Executive::apply_extrinsic(xt).unwrap());
+        }
+        let s = Checkpoints::eth_sync_state().unwrap();
+        assert_eq!((s.finalized_slot, s.period), (15_868_608, 1937));
+        let cp = pallet_checkpoints::EthCheckpoints::<Runtime>::get(15_868_608).unwrap();
+        assert_eq!(cp.finalized.block_number, 26_628_183);
+        assert_eq!(cp.mmr_size, 3);
+        // Useful relaying is free.
+        assert_eq!(Balances::free_balance(&bob), before);
+    });
+}
+
+#[test]
 fn a_full_relay_call_fits_in_a_block() {
     use frame_support::dispatch::{DispatchClass, GetDispatchInfo};
     use pallet_checkpoints::WeightInfo as _;
@@ -229,7 +284,7 @@ fn validator_attestation_is_a_feeless_general_transaction() {
         let xt = UncheckedExtrinsic::decode(&mut &xt.encode()[..]).unwrap();
         assert_ok!(Executive::apply_extrinsic(xt).unwrap());
         // Set of one: 1 > 2/3 * 1, attested.
-        assert!(pallet_checkpoints::AttestedAt::<Runtime>::get(977_764).is_some());
+        assert!(pallet_checkpoints::AttestedAt::<Runtime>::get(1, 977_764).is_some());
         assert_eq!(Checkpoints::pending_attestation(0), None);
         // Nobody paid anything.
         assert_eq!(Balances::free_balance(&alice), before);

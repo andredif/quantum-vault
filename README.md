@@ -23,6 +23,15 @@ Plan: [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Status
 
+**M3 step 3: Ethereum finalized checkpoints** ✅ (real mainnet updates verified; live test pending)
+
+* A sync-committee light client in `pallet-checkpoints` records every finalized
+  Ethereum checkpoint it is shown, with the execution block number, hash and
+  **state root**, in an Ethereum MMR; ≥ 2/3 of the committee must sign. BLS is not
+  post-quantum: Root halts the source before Q-day, records stay.
+* `qv-node eth-relay` follows a beacon API's light-client endpoints; validators
+  attest Ethereum checkpoints like Bitcoin ones (`attestation export --source eth`).
+
 **M3 step 2: dual-signature checkpoint attestations** ✅ (verified live: checkpoints attested 4/4, `.qvatt` verified offline)
 
 * Validators sign each due checkpoint with ML-DSA-87 **and** SLH-DSA-SHAKE-128s
@@ -136,7 +145,7 @@ crates/p2p-tests/      end-to-end tests of the post-quantum P2P handshake (M2)
 runtime/               FRAME runtime with PQ transaction signatures (M1)
 node/                  node binary, pq-account / pq-transfer commands (M1)
 docker/                four-validator Docker testnet (see docker/README.md)
-pallets/checkpoints/   Bitcoin header light client, MMR of settled blocks, attestations (M3)
+pallets/checkpoints/   Bitcoin and Ethereum light clients, MMRs, dual-signature attestations (M3)
 scripts/               pq-transfer.sh, benchmark-overhead.sh, check-vendor.sh, testnet.sh
 vendor/                patched upstream crates (sp-consensus-grandpa, snow, litep2p, sc-network) + patches
 docs/                  architecture, roadmap, dev-chain guide

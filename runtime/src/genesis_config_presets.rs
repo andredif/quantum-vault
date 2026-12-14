@@ -83,6 +83,8 @@ fn testnet_genesis(
 			// Test chains attest every settled block (affordable with few validators);
 			// the pallet default is DEFAULT_ATTESTATION_INTERVAL (6).
 			attestation_interval: 1,
+			// Ethereum mainnet trusted start (slot 15,859,712, sync committee period 1936).
+			eth_bootstrap: Some(pallet_checkpoints::eth_mainnet::GENESIS_BOOTSTRAP.to_vec().into()),
 		},
 	})
 }

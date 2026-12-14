@@ -1,0 +1,87 @@
+{
+ "version": "fulu",
+ "data": {
+  "attested_header": {
+   "beacon": {
+    "slot": "15868692",
+    "proposer_index": "2379741",
+    "parent_root": "0x8735980848c7de83b7158546249f95637d159ce7250833d154b7ef823d457d1d",
+    "state_root": "0xdcd4dbafdc227f10046a6a07a377c1541db32e393bdc1179fd061a639e247de1",
+    "body_root": "0xadbf8708abe7ea0adfb03fd1552827245b5fbd4ea4134313a5fadc39a6505ecd"
+   },
+   "execution": {
+    "parent_hash": "0x3fec4bd81c6fdbf66433bb10050ef612e82f9841c2b3ebb6d1c74d4992bbf7c7",
+    "fee_recipient": "0xdadb0d80178819f2319190d340ce9a924f783711",
+    "state_root": "0xb6f6f0b3a227f8e0a8f099cbb0e69f2503ed9e64cc116829b13c3a53fdde5d30",
+    "receipts_root": "0x02dc119cf69a7231d8aebe7513f6eaa8bba110da7d3fea7b1d2a98dc0f1b56cd",
+    "logs_bloom": "0xffa4f579054133b7d66b79f1b88895b51750ca57b694bef42e0297fe0662aebfaf1851f4f6fa0306db30bea3eaa70d1ff698ec089c766ab66fd117de2d382b8c3ecbd64095f4f939dc83553d8ecbbff531ff1b55c54e6aa838defeee987ecdd17c59e71bbf78e988b7a6ca852d952f2bd20b81b9afc335b574a9599f9e0d87515911935fdf83c79be469f2727ebe2db69eb48c0b430dbafdfc29ba51a71cf0d94b2cef6fdce16a9a3ad27dfa98888d7927cd51cd615eaa8ba974df6d5f2ef7e7ffe9587bd7eacff748fbaf72675aae554a7dad6b173975766de9f39af31f39d6ef3d6c58ef11768c24e9dfacfaab7c52ceef652f5598cd629fbfc1fdbad53589",
+    "prev_randao": "0x38089f71237ecb6c6e4dac4897a2628b987c76974fc64d40824d7aa2cee5b1d0",
+    "block_number": "26628267",
+    "gas_limit": "60000000",
+    "gas_used": "22621369",
+    "timestamp": "1797248327",
+    "extra_data": "0x4275696c6465724e6574",
+    "base_fee_per_gas": "62674359",
+    "block_hash": "0x9e6707d0fba042d53c0a5491c8f5c037405bde9da048e4648e6b0032a0d7f293",
+    "transactions_root": "0x93d76c70bc138e304adc90f225c871e414976669c227157bef25a7cd2073c893",
+    "withdrawals_root": "0x03346695ac4254f68b5513f24bc29a7452bdfd2368928b6fc10ede4d4dd9f534",
+    "blob_gas_used": "1310720",
+    "excess_blob_gas": "177203941"
+   },
+   "execution_branch": [
+    "0x1d7111d91368a8a4fd42fd46bea62c0bf88ca6a6934dbcfecf0152684f44c1fb",
+    "0x7a0dae9812af5c69a9f90d8b2d49f2f4c65af3f95e7fc45eb04e2a21c320e349",
+    "0x6dd3b9955d892d92338b19976fd07084bfe88a76c3063482b7f30ee60feb2a58",
+    "0x33d617517565f4a0e5e7556a3f3f3fddb5ad9e7c1e2d1617f2d047b807b2fdd6"
+   ]
+  },
+  "finalized_header": {
+   "beacon": {
+    "slot": "15868608",
+    "proposer_index": "390672",
+    "parent_root": "0x2784879087b8699bf97de20ac510fd0479abf47bdffd9e41eaf4b6d7e88ffd9d",
+    "state_root": "0xd4b7c7821c081ab6c90cbaa5853173dbac9609f83ac92f3806b7e4ca8078ec05",
+    "body_root": "0x513c9ff7efa22bf248d23da29a7c4acd5dfb0239f25a0632f967fb7e7b512f1a"
+   },
+   "execution": {
+    "parent_hash": "0x5dc8b8157c3e0fad92092402ab4a72eed869a272299e6662059dba6db80a2e95",
+    "fee_recipient": "0x396343362be2a4da1ce0c1c210945346fb82aa49",
+    "state_root": "0xcdb3c8e713dd0f84a711a05a93fce28cc97100379d66b378a7f0104af0f060ed",
+    "receipts_root": "0x661a00a0c88e02031c861ef13a7d981215fae258b1070450aafd5e5dfd5ee056",
+    "logs_bloom": "0x33fdd8dfd71dbbbbe7ff0fbdf7cffd22dbdfeefff7b6177afddf35faff40fd8ffedf7ed4b6efccf7debfefe98dde2d7fffddc9cdef7ffdefb6fcaf7bcf3df5e69df7b7c9bffc585ad98bb52faff993fdfadc5b5f4efedcae0fb67bf4de7fe57c74ef67fb3fbaf3fe9577dea75fd7a9efb2cbfafffb97f7fb79cff3dc3c3fdbbfd953476bfd9d47e379bbbff7aedafdffbee55d77e7efcb2fba7bf274fc7f53ab6fe9deefd6faabfddc717def9c99d7f2aeef6f1de3dbf3fdfde8aefdfeefdff6afbf7dfe73df3fc7efe7d77f5dffff3dd67f6feff7ca2dff7ffefbfafffefdf7f7feff7bcdffc132def9dfcbf5feff77ecf7fbe2ef19e7f6be37ff6ffd7f5eb7",
+    "prev_randao": "0x34fcf43566121ac86feae4c5c914504b3f6c902ffbf9ccc0281355a744d129cc",
+    "block_number": "26628183",
+    "gas_limit": "59999943",
+    "gas_used": "21658470",
+    "timestamp": "1797247319",
+    "extra_data": "0xe29ca82051756173617220287175617361722e77696e2920e29ca8",
+    "base_fee_per_gas": "107917980",
+    "block_hash": "0x6585d7a9c987d3620da8fa989ef462fad7d3d597db39d049f8b9c051ac3801ba",
+    "transactions_root": "0xedd9de9c0899b7ce0418d2967a5dd699c6344c22a87905b25fe74b25ccaa3dc0",
+    "withdrawals_root": "0xf4399798a0df82518bfb5fd915e119bba80fb16351384d012c4b63496099c45c",
+    "blob_gas_used": "262144",
+    "excess_blob_gas": "182490531"
+   },
+   "execution_branch": [
+    "0x9e20b68f2716d9d0dc9458c9318f2059ee3f97f718c4f2da97d0132b9a0de249",
+    "0xbfa2f1ebe91048e925ba4897ce7b37b629407d9e0cbb5c9163e89fbe77ebf78f",
+    "0xad7cbdc055043156a2ea5cad518480cb0a1605bbc3b68972feae76c1c9c1668e",
+    "0x3b8e7dd27304653da69e1e8a3351339e41ca5406489ffdfac09092ebf9ceda8c"
+   ]
+  },
+  "finality_branch": [
+   "0x1691070000000000000000000000000000000000000000000000000000000000",
+   "0xe5fec59392571606f3588a48dc829461a6fb90807f6b3d787b6a029d92a88327",
+   "0x254f9c541f112f2662596ee28777ec8595a0096d88575b94ec60cd71772ab487",
+   "0x338992060bedcf06571c7d6bf3a900e55a58732210f70beb6557b197c370894a",
+   "0x463c00321a98e08d99b9fdb4b31c1c3e975cb007925d3472533ede7b187c3c11",
+   "0x03ff34726b55d5296b388edfde457611c739e36e74d4442ed073967a09e574e9",
+   "0x99a5b498b34177ada8ec3f40d1300a5333fe6a12cd9d52f543cf5dd4bb0fcd6e"
+  ],
+  "sync_aggregate": {
+   "sync_committee_bits": "0xfffffffffffffffdffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "sync_committee_signature": "0xa9b286d4d2f538fe4d4bbac6da89178f792e26813af3f993209f4c3995dcf4ca51ad430491062be535b4290e2bc20e870ad2964377bea3678fb53b036df0411681c57179fc25b261d2b6dd5ee5b63b08f3503f20d5813e440cfb5eb033356cc6"
+  },
+  "signature_slot": "15868693"
+ }
+}

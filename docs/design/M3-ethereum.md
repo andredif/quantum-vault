@@ -1,6 +1,7 @@
 # M3 step 3 — Ethereum finalized checkpoints
 
-Status: **proposal** (awaiting approval before any code)
+Status: **implemented** (decisions of §7 approved 2026-12-14; §8 has the
+implementation notes). Live test on the Docker testnet pending.
 Builds on: [`M3-checkpoints.md`](M3-checkpoints.md) (Bitcoin light client) and
 [`M3-attestations.md`](M3-attestations.md) (dual-signature attestations), both done.
 
@@ -152,3 +153,45 @@ bodies.
 | Ethereum attestation interval | **every 8 finalized epochs (~51 min)**; presets 1 | every finalized epoch |
 | quantum cutoff | **Root halt of the Ethereum source**, records kept | automatic rule (later, with M4's cutoff policy) |
 | Gloas | **Fulu now, Gloas in this step if its spec is final, tested on Hoodi** | wait for Gloas mainnet before starting |
+
+## 8. Implementation notes
+
+* **Code.** `pallets/checkpoints/src/eth.rs` (verification, no storage; JSON
+  conversion of the beacon API under `std`), `eth_mainnet.rs` (genesis start),
+  pallet calls `submit_eth_update` (5), `set_eth_halted` (6), `eth_bootstrap` (7,
+  Root, for chains without a genesis start), `node/src/eth_relay.rs`.
+* **Rules, as implemented** (store period *S*; finalized, attested, signature
+  periods *F*, *A*, *G*): *G* ∈ {*S*, *S*+1 with a known next committee};
+  *F* ≤ *S*+1, and *F* = *S*+1 (rotation) needs the next committee; a next
+  committee is only taken from an update with *A* = *F*, and while *F* = *S* it
+  must equal a known one; an update must record a newer finalized header or teach
+  the unknown next committee, else `EthStale`. Participation ≥ 342 of 512 is
+  checked before the signature; no update may be signed in the future (1 slot of
+  drift, from the wall clock).
+* **Forks.** Supported from Electra to just before Gloas, counted in the fork
+  schedule (6th to 8th fork) so testnets work too; an update signed at or after
+  `unsupported_from_epoch` is refused (`EthUnsupportedFork`). Root can install a
+  new `Network` with `eth_bootstrap` when Gloas support lands.
+* **Genesis.** Every preset starts at mainnet slot 15,859,712 (period 1936,
+  Fulu): `fixtures/eth/genesis-bootstrap.scale`, built from
+  `fixtures/eth/*.json` (`scripts/fetch-eth-fixtures.sh`) and checked by a test.
+  The relayer then catches up one update per period from there.
+* **Attestations** are generalised by source: storage keyed `(source, height)`,
+  interval per source (`set_attestation_interval(source, n)`), runtime API
+  `pending_attestations(member)` (one statement per source),
+  `recent_attestation_due(source, n)`. Ethereum checkpoints are numbered by MMR
+  leaf index, so "every 8" counts recorded checkpoints, not slots.
+* **Sizes, measured:** a finality update extrinsic is 7.4 KB (ML-DSA-65 signed),
+  a period update with a committee 32 KB.
+
+Tests on the real mainnet fixtures: bootstrap (only the trusted root, committee
+and execution branches), the period-1936 update teaching the next committee, the
+period-1937 update rotating, the finality update finalizing execution block
+26,628,183 with its hash and state root; tampering (execution state root,
+finalized header, finality branch, attested header → BLS fails, next committee,
+participation, future, unsupported fork) rejected; pallet flow (free, events,
+MMR equal to the documented construction, halt); Ethereum checkpoints attested
+3-of-4 with dual signatures; runtime: presets start the light client, the three
+updates applied through `Executive` with ML-DSA-signed extrinsics at no fee;
+node: the relayer catches up periods and then follows finality against a mock
+node.

@@ -111,8 +111,12 @@ Design: [`docs/design/M3-checkpoints.md`](design/M3-checkpoints.md)
       design: [`docs/design/M3-attestations.md`](design/M3-attestations.md)
 - [x] Step 2 live (2026-12-14, Docker testnet): Bitcoin #980,102 and #980,103 attested 4/4 by the
       validators; `.qvatt` of #980,103 (4 dual signatures, 60,650 bytes) exported and verified offline
-- [ ] Step 3: Ethereum finalized checkpoints (sync-committee light client);
+- [x] Step 3: Ethereum finalized checkpoints (sync-committee light client, ≥ 2/3 participation,
+      execution block number/hash/state root in an Ethereum MMR), `qv-node eth-relay`, attestations
+      by source; tested on real mainnet updates (Fulu, committee rotation 1936 → 1937);
       design: [`docs/design/M3-ethereum.md`](design/M3-ethereum.md)
+- [ ] Step 3 live: the Docker testnet follows mainnet finality and attests Ethereum checkpoints
+- [ ] Step 3 follow-up: Gloas (Glamsterdam) light-client format, tested on Hoodi; benchmarked weights
 - [ ] Step 4: Solana rooted slots
 - [ ] Step 5: monitoring (checkpoint lag, depth)
 

@@ -105,6 +105,23 @@ curl -s -H 'Content-Type: application/json' -d '{"id":1,"jsonrpc":"2.0","method"
 The relayer is untrusted: the pallet checks proof of work, difficulty and
 timestamps itself.
 
+### Ethereum checkpoints (relayer)
+
+Every chain spec also starts an Ethereum light client at mainnet slot 15,859,712
+(sync committee period 1936). The relayer reads a beacon API with the light-client
+endpoints and submits one update per committee period, then the latest finalized
+header every epoch:
+
+```bash
+./target/release/qv-node eth-relay --node http://127.0.0.1:9944 \
+  --beacon https://ethereum-beacon-api.publicnode.com --suri //Eve
+```
+
+The node log shows `checkpoints.EthCheckpointRecorded` (execution block number,
+hash and state root) and `EthCommitteeRotated` once a day. The pallet checks the
+sync committee's BLS signature (≥ 2/3 of 512) and every Merkle branch; the relayer
+is untrusted.
+
 ### Checkpoint attestations
 
 Every validator signs each due checkpoint (dev chains: every settled block; the
@@ -117,6 +134,7 @@ as a feeless transaction. Once 2/3 of the set has signed, the node log shows
 ./target/release/qv-node attestation export --node http://127.0.0.1:9944 \
   --height 979980 --out 979980.qvatt
 ./target/release/qv-node attestation verify 979980.qvatt     # offline
+# Ethereum checkpoints: --source eth --height <beacon slot>
 ```
 
 The `.qvatt` file holds the statement (Bitcoin height, hash, MMR root, Quantum

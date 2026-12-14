@@ -14,12 +14,23 @@
 //!
 //! Bitcoin's proof of work is SHA-256d, which a quantum computer only speeds up
 //! quadratically, so this verification stays sound after Q-day.
+//!
+//! Step 3 (`docs/design/M3-ethereum.md`): an **Ethereum sync-committee light
+//! client** ([`eth`], [`Pallet::submit_eth_update`]) records every finalized
+//! Ethereum checkpoint it is shown (beacon root, execution block number, hash and
+//! state root) in a second MMR. Its BLS signatures are *not* post-quantum: Root
+//! halts the source ([`Pallet::set_eth_halted`]) before they can be forged.
+//!
+//! Step 2 (`docs/design/M3-attestations.md`): the validators sign checkpoints of
+//! both sources with dual ML-DSA-87 + SLH-DSA keys ([`Pallet::attest`]).
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
 extern crate alloc;
 
 pub mod attestation;
+pub mod eth;
+pub mod eth_mainnet;
 pub mod btc;
 pub mod mainnet;
 pub mod mmr;
@@ -31,12 +42,17 @@ mod mock;
 mod tests;
 #[cfg(test)]
 mod tests_attestation;
+#[cfg(test)]
+mod tests_eth;
 
 pub use pallet::*;
 pub use weights::WeightInfo;
 
 /// Default attestation interval (settled Bitcoin blocks): about hourly.
 pub const DEFAULT_ATTESTATION_INTERVAL: u32 = 6;
+/// Default attestation interval for Ethereum (finalized checkpoints, one per
+/// epoch at most): about every 51 minutes.
+pub const DEFAULT_ETH_ATTESTATION_INTERVAL: u32 = 8;
 /// Attestations are accepted for the latest due checkpoint and this many before it.
 pub const ATTESTATION_WINDOW: u32 = 4;
 
@@ -86,6 +102,29 @@ pub struct Checkpoint {
 	pub observed_parent_hash: H256,
 }
 
+/// Quantum Vault's record of a finalized Ethereum checkpoint.
+#[derive(Clone, PartialEq, Eq, Encode, Decode, DecodeWithMemTracking, MaxEncodedLen, TypeInfo, Debug)]
+pub struct EthCheckpoint {
+	pub finalized: eth::Finalized,
+	/// Ethereum MMR root after appending this checkpoint, and the leaf count.
+	pub mmr_root: H256,
+	pub mmr_size: u64,
+	pub observed_at_block: u32,
+	pub observed_at_ms: u64,
+	pub observed_parent_hash: H256,
+}
+
+/// Light-client sync state, for relayers.
+#[derive(Clone, PartialEq, Eq, Encode, Decode, TypeInfo, Debug)]
+pub struct EthSyncState {
+	pub finalized_slot: u64,
+	/// Sync committee period of the finalized slot.
+	pub period: u64,
+	/// Whether the next period's committee is known (else an update with it is needed).
+	pub next_committee_known: bool,
+	pub halted: bool,
+}
+
 /// Trusted starting point, set at genesis: 11 consecutive mainnet headers (for the
 /// median time past), the last one at a difficulty retarget boundary.
 #[derive(Clone, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
@@ -112,16 +151,25 @@ sp_api::decl_runtime_apis! {
 		fn mmr_root() -> (H256, u64);
 		/// Whether settlement is halted after a deep reorganisation.
 		fn is_halted() -> bool;
-		/// Statement the attestation set signs for a checkpoint height.
-		fn attestation_statement(height: u32) -> Option<attestation::CheckpointStatement>;
+		/// Statement the attestation set signs for a checkpoint of `source`
+		/// (1 = Bitcoin height, 2 = Ethereum slot).
+		fn attestation_statement(source: u8, height: u64) -> Option<attestation::CheckpointStatement>;
 		/// Current attestation set: id and encoded dual public keys by member index.
 		fn attestation_set() -> (u64, Vec<Vec<u8>>);
-		/// Attestations of a height: `(member, Quantum Vault block that included it)`.
-		fn attestations(height: u32) -> Vec<(u16, u32)>;
-		/// Attest every this many settled Bitcoin blocks.
-		fn attestation_interval() -> u32;
-		/// The statement `member` should sign now, if any (latest due checkpoint).
-		fn pending_attestation(member: u16) -> Option<attestation::CheckpointStatement>;
+		/// Attestations of a checkpoint: `(member, Quantum Vault block that included it)`.
+		fn attestations(source: u8, height: u64) -> Vec<(u16, u32)>;
+		/// Attest every this many checkpoints of `source`.
+		fn attestation_interval(source: u8) -> u32;
+		/// The latest `count` checkpoints of `source` due for attestation, newest first.
+		fn recent_attestation_due(source: u8, count: u32) -> Vec<u64>;
+		/// The statements `member` should sign now (latest due checkpoint of each source).
+		fn pending_attestations(member: u16) -> Vec<attestation::CheckpointStatement>;
+		/// Ethereum light client: sync state, latest finalized checkpoint, checkpoint
+		/// by slot, MMR root and size.
+		fn eth_sync_state() -> Option<EthSyncState>;
+		fn eth_finalized() -> Option<EthCheckpoint>;
+		fn eth_checkpoint(slot: u64) -> Option<EthCheckpoint>;
+		fn eth_mmr_root() -> (H256, u64);
 	}
 }
 
@@ -203,24 +251,64 @@ pub mod pallet {
 	#[pallet::storage]
 	pub type AttestationMembers<T> = StorageMap<_, Twox64Concat, u16, attestation::DualPublicKey>;
 
-	/// Attest every this many settled Bitcoin blocks.
+	/// Attest every this many checkpoints, by source (default: 6 Bitcoin blocks,
+	/// 8 Ethereum finalized checkpoints).
 	#[pallet::storage]
-	pub type AttestationInterval<T> = StorageValue<_, u32, ValueQuery, DefaultInterval>;
+	pub type AttestationInterval<T> = StorageMap<_, Twox64Concat, u8, u32>;
 
-	#[pallet::type_value]
-	pub fn DefaultInterval() -> u32 {
-		DEFAULT_ATTESTATION_INTERVAL
-	}
-
-	/// Attestations by Bitcoin height: `(member, Quantum Vault block that included it)`.
-	/// The 12.5 KB signatures stay in the block bodies.
+	/// Attestations by source and height (Bitcoin height, Ethereum slot):
+	/// `(member, Quantum Vault block that included it)`. The 12.5 KB signatures stay
+	/// in the block bodies.
 	#[pallet::storage]
-	pub type Attestations<T: Config> =
-		StorageMap<_, Twox64Concat, u32, BoundedVec<(u16, u32), T::MaxAttesters>, ValueQuery>;
+	pub type Attestations<T: Config> = StorageDoubleMap<
+		_,
+		Twox64Concat,
+		u8,
+		Twox64Concat,
+		u64,
+		BoundedVec<(u16, u32), T::MaxAttesters>,
+		ValueQuery,
+	>;
 
 	/// Quantum Vault block in which a checkpoint crossed the 2/3 threshold.
 	#[pallet::storage]
-	pub type AttestedAt<T> = StorageMap<_, Twox64Concat, u32, u32>;
+	pub type AttestedAt<T> = StorageDoubleMap<_, Twox64Concat, u8, Twox64Concat, u64, u32>;
+
+	/// Ethereum network constants (genesis validators root, fork versions).
+	#[pallet::storage]
+	#[pallet::unbounded]
+	pub type EthNetwork<T> = StorageValue<_, eth::Network>;
+
+	/// Ethereum sync committees: current period's and, once known, the next's.
+	#[pallet::storage]
+	#[pallet::unbounded]
+	pub type EthCurrentCommittee<T> = StorageValue<_, eth::CommitteePrepared>;
+
+	#[pallet::storage]
+	#[pallet::unbounded]
+	pub type EthNextCommittee<T> = StorageValue<_, eth::CommitteePrepared>;
+
+	/// Latest finalized Ethereum checkpoint the light client knows.
+	#[pallet::storage]
+	pub type EthFinalized<T> = StorageValue<_, eth::Finalized>;
+
+	/// Recorded Ethereum checkpoints by beacon slot (never removed).
+	#[pallet::storage]
+	pub type EthCheckpoints<T> = StorageMap<_, Twox64Concat, u64, EthCheckpoint>;
+
+	/// Slot of the Ethereum MMR leaf with this index.
+	#[pallet::storage]
+	pub type EthSlotAt<T> = StorageMap<_, Twox64Concat, u64, u64>;
+
+	#[pallet::storage]
+	pub type EthMmrPeaks<T> = StorageValue<_, BoundedVec<H256, ConstU32<64>>, ValueQuery>;
+
+	#[pallet::storage]
+	pub type EthMmrSize<T> = StorageValue<_, u64, ValueQuery>;
+
+	/// The Ethereum source is halted (Root): no more updates.
+	#[pallet::storage]
+	pub type EthHalted<T> = StorageValue<_, bool, ValueQuery>;
 
 	#[pallet::genesis_config]
 	#[derive(frame_support::DefaultNoBound)]
@@ -229,8 +317,11 @@ pub mod pallet {
 		pub start: Option<GenesisStart>,
 		/// Encoded dual public keys of the attestation set (set id 0).
 		pub attestation_members: Vec<sp_core::Bytes>,
-		/// Attestation interval; 0 means the default ([`DEFAULT_ATTESTATION_INTERVAL`]).
+		/// Attestation interval for every source; 0 means the defaults.
 		pub attestation_interval: u32,
+		/// Ethereum start: SCALE-encoded `(eth::Network, trusted block root, eth::Bootstrap)`;
+		/// `None` leaves the Ethereum light client empty.
+		pub eth_bootstrap: Option<sp_core::Bytes>,
 		#[serde(skip)]
 		pub _config: core::marker::PhantomData<T>,
 	}
@@ -248,7 +339,15 @@ pub mod pallet {
 				.collect();
 			Pallet::<T>::put_attestation_set(0, &members).expect("too many attestation members");
 			if self.attestation_interval > 0 {
-				AttestationInterval::<T>::put(self.attestation_interval);
+				for source in [attestation::SOURCE_BITCOIN, attestation::SOURCE_ETHEREUM] {
+					AttestationInterval::<T>::insert(source, self.attestation_interval);
+				}
+			}
+			if let Some(bytes) = &self.eth_bootstrap {
+				let (network, root, bootstrap): (eth::Network, H256, eth::Bootstrap) =
+					Decode::decode(&mut &bytes.0[..]).expect("eth_bootstrap: bad encoding");
+				Pallet::<T>::eth_initialize(network, root, &bootstrap)
+					.expect("eth_bootstrap does not verify");
 			}
 		}
 	}
@@ -269,13 +368,21 @@ pub mod pallet {
 		/// Root resumed settlement.
 		SettlementResumed,
 		/// A member's dual-signed attestation of a checkpoint was recorded.
-		Attestation { height: u32, member: u16 },
+		Attestation { source: u8, height: u64, member: u16 },
 		/// More than 2/3 of the attestation set signed the checkpoint.
-		CheckpointAttested { height: u32, signers: u16 },
+		CheckpointAttested { source: u8, height: u64, signers: u16 },
 		/// Root replaced the attestation set.
 		AttestationSetChanged { set_id: u64, members: u16 },
-		/// Root changed the attestation interval.
-		AttestationIntervalChanged { interval: u32 },
+		/// Root changed the attestation interval of a source.
+		AttestationIntervalChanged { source: u8, interval: u32 },
+		/// A finalized Ethereum checkpoint was recorded in the Ethereum MMR.
+		EthCheckpointRecorded { checkpoint: EthCheckpoint },
+		/// The Ethereum light client moved to a new sync committee period.
+		EthCommitteeRotated { period: u64 },
+		/// The next period's sync committee became known.
+		EthNextCommitteeLearned { period: u64 },
+		/// Root halted or resumed the Ethereum source.
+		EthHaltedChanged { halted: bool },
 	}
 
 	#[pallet::error]
@@ -321,6 +428,26 @@ pub mod pallet {
 		BadAttestationSet,
 		/// The interval must be at least 1.
 		BadInterval,
+		/// The Ethereum light client has no trusted start.
+		EthNotInitialized,
+		/// The Ethereum source is halted.
+		EthHalted,
+		/// Ethereum update: less than 2/3 of the sync committee signed.
+		EthInsufficientParticipation,
+		/// Ethereum update: slots out of order or in the future.
+		EthInvalidTiming,
+		/// Ethereum update: signed in a period the light client cannot check yet.
+		EthInvalidPeriod,
+		/// Ethereum update: nothing new.
+		EthStale,
+		/// Ethereum update: a Merkle branch does not verify.
+		EthBadBranch,
+		/// Ethereum update: the BLS signature does not verify.
+		EthBadSignature,
+		/// Ethereum update: committee mismatch, bad key or malformed header.
+		EthBadUpdate,
+		/// Ethereum update: signed in a fork not supported yet (Gloas).
+		EthUnsupportedFork,
 	}
 
 	#[pallet::call]
@@ -390,16 +517,16 @@ pub mod pallet {
 		) -> DispatchResult {
 			frame_system::ensure_authorized(origin)?;
 			Self::check_attestation(&statement, member, &signature)?;
-			let height = statement.source_height as u32;
+			let (source, height) = (statement.source, statement.source_height);
 			let now: u32 = frame_system::Pallet::<T>::block_number().unique_saturated_into();
-			let signers = Attestations::<T>::try_mutate(height, |v| {
+			let signers = Attestations::<T>::try_mutate(source, height, |v| {
 				v.try_push((member, now)).map(|_| v.len()).map_err(|_| Error::<T>::BadAttestationSet)
 			})?;
-			Self::deposit_event(Event::Attestation { height, member });
+			Self::deposit_event(Event::Attestation { source, height, member });
 			let (_, size) = AttestationSetInfo::<T>::get();
 			if signers == attestation::threshold(size as usize) {
-				AttestedAt::<T>::insert(height, now);
-				Self::deposit_event(Event::CheckpointAttested { height, signers: signers as u16 });
+				AttestedAt::<T>::insert(source, height, now);
+				Self::deposit_event(Event::CheckpointAttested { source, height, signers: signers as u16 });
 			}
 			Ok(())
 		}
@@ -421,14 +548,56 @@ pub mod pallet {
 			Ok(())
 		}
 
-		/// Change the attestation interval (Root).
+		/// Change the attestation interval of a source (Root).
 		#[pallet::call_index(4)]
 		#[pallet::weight(T::DbWeight::get().writes(1))]
-		pub fn set_attestation_interval(origin: OriginFor<T>, interval: u32) -> DispatchResult {
+		pub fn set_attestation_interval(origin: OriginFor<T>, source: u8, interval: u32) -> DispatchResult {
 			ensure_root(origin)?;
+			ensure!(Self::is_source(source), Error::<T>::UnknownSource);
 			ensure!(interval >= 1, Error::<T>::BadInterval);
-			AttestationInterval::<T>::put(interval);
-			Self::deposit_event(Event::AttestationIntervalChanged { interval });
+			AttestationInterval::<T>::insert(source, interval);
+			Self::deposit_event(Event::AttestationIntervalChanged { source, interval });
+			Ok(())
+		}
+
+		/// Relay an Ethereum light-client update (`LightClientUpdate` or
+		/// `LightClientFinalityUpdate`). Free when it records a new finalized
+		/// checkpoint or teaches the next sync committee; otherwise rejected.
+		#[pallet::call_index(5)]
+		#[pallet::weight(T::WeightInfo::submit_eth_update())]
+		pub fn submit_eth_update(
+			origin: OriginFor<T>,
+			update: alloc::boxed::Box<eth::Update>,
+		) -> DispatchResultWithPostInfo {
+			ensure_signed(origin)?;
+			Self::eth_process(&update)?;
+			Ok(Pays::No.into())
+		}
+
+		/// Halt or resume the Ethereum source (Root). Halt it before BLS12-381
+		/// signatures can be forged (quantum cutoff); recorded checkpoints stay.
+		#[pallet::call_index(6)]
+		#[pallet::weight(T::DbWeight::get().writes(1))]
+		pub fn set_eth_halted(origin: OriginFor<T>, halted: bool) -> DispatchResult {
+			ensure_root(origin)?;
+			EthHalted::<T>::put(halted);
+			Self::deposit_event(Event::EthHaltedChanged { halted });
+			Ok(())
+		}
+
+		/// Set or replace the Ethereum trusted start (Root), e.g. on a chain whose
+		/// genesis has none. The MMR is kept: the new start is appended to it.
+		#[pallet::call_index(7)]
+		#[pallet::weight(T::WeightInfo::submit_eth_update().saturating_mul(2))]
+		pub fn eth_bootstrap(
+			origin: OriginFor<T>,
+			network: eth::Network,
+			trusted_root: H256,
+			bootstrap: alloc::boxed::Box<eth::Bootstrap>,
+		) -> DispatchResult {
+			ensure_root(origin)?;
+			Self::eth_initialize(network, trusted_root, &bootstrap)
+				.map_err(|_| Error::<T>::EthBadUpdate)?;
 			Ok(())
 		}
 
@@ -700,31 +869,126 @@ pub mod pallet {
 			Ok(())
 		}
 
-		/// Statement for the checkpoint at `height` under the current set.
+		/// Statement for the Bitcoin checkpoint at `height` under the current set.
 		pub fn attestation_statement(height: u32) -> Option<attestation::CheckpointStatement> {
-			let cp = Checkpoints::<T>::get(height)?;
+			Self::statement(attestation::SOURCE_BITCOIN, height as u64)
+		}
+
+		pub(crate) fn is_source(source: u8) -> bool {
+			source == attestation::SOURCE_BITCOIN || source == attestation::SOURCE_ETHEREUM
+		}
+
+		/// Statement for a checkpoint of `source` under the current set.
+		pub fn statement(source: u8, height: u64) -> Option<attestation::CheckpointStatement> {
+			let (block_hash, root, size, block, parent, ms) = match source {
+				attestation::SOURCE_BITCOIN => {
+					let cp = Checkpoints::<T>::get(u32::try_from(height).ok()?)?;
+					(
+						cp.block_hash,
+						cp.mmr_root,
+						cp.mmr_size,
+						cp.observed_at_block,
+						cp.observed_parent_hash,
+						cp.observed_at_ms,
+					)
+				},
+				attestation::SOURCE_ETHEREUM => {
+					let cp = EthCheckpoints::<T>::get(height)?;
+					(
+						cp.finalized.beacon_root,
+						cp.mmr_root,
+						cp.mmr_size,
+						cp.observed_at_block,
+						cp.observed_parent_hash,
+						cp.observed_at_ms,
+					)
+				},
+				_ => return None,
+			};
 			let genesis = frame_system::Pallet::<T>::block_hash(BlockNumberFor::<T>::from(0u32));
 			let (set_id, _) = AttestationSetInfo::<T>::get();
 			Some(attestation::CheckpointStatement {
 				version: attestation::STATEMENT_VERSION,
 				qv_genesis: H256::from_slice(genesis.as_ref()),
-				source: attestation::SOURCE_BITCOIN,
-				source_height: cp.height as u64,
-				source_block_hash: cp.block_hash,
-				accumulator_root: cp.mmr_root,
-				accumulator_size: cp.mmr_size,
-				qv_block_number: cp.observed_at_block,
-				qv_parent_hash: cp.observed_parent_hash,
-				qv_timestamp_ms: cp.observed_at_ms,
+				source,
+				source_height: height,
+				source_block_hash: block_hash,
+				accumulator_root: root,
+				accumulator_size: size,
+				qv_block_number: block,
+				qv_parent_hash: parent,
+				qv_timestamp_ms: ms,
 				set_id,
 			})
 		}
 
-		/// Latest checkpoint height that is due for attestation.
+		/// Attestation interval of a source.
+		pub fn interval(source: u8) -> u32 {
+			AttestationInterval::<T>::get(source)
+				.unwrap_or(if source == attestation::SOURCE_ETHEREUM {
+					DEFAULT_ETH_ATTESTATION_INTERVAL
+				} else {
+					DEFAULT_ATTESTATION_INTERVAL
+				})
+				.max(1)
+		}
+
+		/// Checkpoints of a source are numbered by their MMR leaf index ("sequence"):
+		/// Bitcoin heights are consecutive, so there it is the height.
+		fn latest_seq(source: u8) -> Option<u64> {
+			match source {
+				attestation::SOURCE_BITCOIN => SettledTip::<T>::get().map(|t| t.height as u64),
+				attestation::SOURCE_ETHEREUM => EthMmrSize::<T>::get().checked_sub(1),
+				_ => None,
+			}
+		}
+
+		fn height_at_seq(source: u8, seq: u64) -> Option<u64> {
+			match source {
+				attestation::SOURCE_BITCOIN =>
+					Checkpoints::<T>::contains_key(u32::try_from(seq).ok()?).then_some(seq),
+				_ => EthSlotAt::<T>::get(seq),
+			}
+		}
+
+		fn seq_of(source: u8, height: u64) -> Option<u64> {
+			match source {
+				attestation::SOURCE_BITCOIN => Some(height),
+				_ => EthCheckpoints::<T>::get(height).map(|c| c.mmr_size - 1),
+			}
+		}
+
+		fn latest_due_seq(source: u8) -> Option<u64> {
+			let latest = Self::latest_seq(source)?;
+			Some(latest - latest % Self::interval(source) as u64)
+		}
+
+		/// Latest Bitcoin checkpoint height that is due for attestation.
 		pub fn latest_due_height() -> Option<u32> {
-			let settled = SettledTip::<T>::get()?.height;
-			let interval = AttestationInterval::<T>::get().max(1);
-			Some(settled - settled % interval)
+			Self::latest_due(attestation::SOURCE_BITCOIN).map(|h| h as u32)
+		}
+
+		/// Latest checkpoint of `source` due for attestation (height or slot).
+		pub fn latest_due(source: u8) -> Option<u64> {
+			Self::height_at_seq(source, Self::latest_due_seq(source)?)
+		}
+
+		/// The latest `count` due checkpoints of `source`, newest first.
+		pub fn recent_due(source: u8, count: u32) -> Vec<u64> {
+			let interval = Self::interval(source) as u64;
+			let Some(mut seq) = Self::latest_due_seq(source) else { return Vec::new() };
+			let mut out = Vec::new();
+			while out.len() < count.min(64) as usize {
+				match Self::height_at_seq(source, seq) {
+					Some(h) => out.push(h),
+					None => break,
+				}
+				match seq.checked_sub(interval) {
+					Some(s) => seq = s,
+					None => break,
+				}
+			}
+			out
 		}
 
 		/// Transaction-pool check of `attest` (see the call).
@@ -759,23 +1023,24 @@ pub mod pallet {
 			member: u16,
 			signature: &[u8],
 		) -> Result<(), Error<T>> {
-			ensure!(statement.source == attestation::SOURCE_BITCOIN, Error::<T>::UnknownSource);
-			let height: u32 = statement.source_height.try_into().map_err(|_| Error::<T>::NotDue)?;
-			let interval = AttestationInterval::<T>::get().max(1);
-			let latest = Self::latest_due_height().ok_or(Error::<T>::NotDue)?;
-			// Due: on the interval, settled, and among the last ATTESTATION_WINDOW due
-			// heights (older checkpoints are covered by later MMR roots).
+			let (source, height) = (statement.source, statement.source_height);
+			ensure!(Self::is_source(source), Error::<T>::UnknownSource);
+			let seq = Self::seq_of(source, height).ok_or(Error::<T>::NotDue)?;
+			let interval = Self::interval(source) as u64;
+			let latest = Self::latest_due_seq(source).ok_or(Error::<T>::NotDue)?;
+			// Due: on the interval, recorded, and among the last ATTESTATION_WINDOW due
+			// checkpoints (older ones are covered by later MMR roots).
 			ensure!(
-				height % interval == 0 &&
-					height <= latest &&
-					height >= latest.saturating_sub(interval.saturating_mul(ATTESTATION_WINDOW)),
+				seq % interval == 0 &&
+					seq <= latest &&
+					seq >= latest.saturating_sub(interval.saturating_mul(ATTESTATION_WINDOW as u64)),
 				Error::<T>::NotDue
 			);
-			let expected = Self::attestation_statement(height).ok_or(Error::<T>::NotDue)?;
+			let expected = Self::statement(source, height).ok_or(Error::<T>::NotDue)?;
 			ensure!(*statement == expected, Error::<T>::StatementMismatch);
 			let key = AttestationMembers::<T>::get(member).ok_or(Error::<T>::UnknownMember)?;
 			ensure!(
-				!Attestations::<T>::get(height).iter().any(|(m, _)| *m == member),
+				!Attestations::<T>::get(source, height).iter().any(|(m, _)| *m == member),
 				Error::<T>::AlreadyAttested
 			);
 			ensure!(
@@ -785,14 +1050,138 @@ pub mod pallet {
 			Ok(())
 		}
 
-		/// The statement `member` should sign now, if any.
+		/// The Bitcoin statement `member` should sign now, if any.
 		pub fn pending_attestation(member: u16) -> Option<attestation::CheckpointStatement> {
+			Self::pending(attestation::SOURCE_BITCOIN, member)
+		}
+
+		fn pending(source: u8, member: u16) -> Option<attestation::CheckpointStatement> {
 			AttestationMembers::<T>::get(member)?;
-			let height = Self::latest_due_height()?;
-			if Attestations::<T>::get(height).iter().any(|(m, _)| *m == member) {
+			let height = Self::latest_due(source)?;
+			if Attestations::<T>::get(source, height).iter().any(|(m, _)| *m == member) {
 				return None
 			}
-			Self::attestation_statement(height)
+			Self::statement(source, height)
+		}
+
+		/// The statements `member` should sign now, one per source at most.
+		pub fn pending_attestations(member: u16) -> Vec<attestation::CheckpointStatement> {
+			[attestation::SOURCE_BITCOIN, attestation::SOURCE_ETHEREUM]
+				.into_iter()
+				.filter_map(|s| Self::pending(s, member))
+				.collect()
+		}
+
+		// ----- Ethereum light client -----
+
+		/// Check a bootstrap and start (or restart) the Ethereum light client.
+		pub fn eth_initialize(
+			network: eth::Network,
+			trusted_root: H256,
+			bootstrap: &eth::Bootstrap,
+		) -> Result<(), eth::Error> {
+			let store = eth::bootstrap(trusted_root, bootstrap)?;
+			EthNetwork::<T>::put(network);
+			EthCurrentCommittee::<T>::put(&store.current);
+			EthNextCommittee::<T>::kill();
+			Self::eth_record(store.finalized);
+			Ok(())
+		}
+
+		fn eth_store() -> Option<eth::EthStore> {
+			Some(eth::EthStore {
+				finalized: EthFinalized::<T>::get()?,
+				current: EthCurrentCommittee::<T>::get()?,
+				next: EthNextCommittee::<T>::get(),
+			})
+		}
+
+		pub(crate) fn eth_process(update: &eth::Update) -> Result<(), Error<T>> {
+			ensure!(!EthHalted::<T>::get(), Error::<T>::EthHalted);
+			let mut store = Self::eth_store().ok_or(Error::<T>::EthNotInitialized)?;
+			let network = EthNetwork::<T>::get().ok_or(Error::<T>::EthNotInitialized)?;
+			// Without a clock (tests, first block) the future-slot rule is skipped.
+			let now = match T::UnixTime::now().as_secs() {
+				0 => u64::MAX / 2,
+				n => n,
+			};
+			let verified = eth::verify_update(&store, &network, update, now).map_err(|e| match e {
+				eth::Error::InsufficientParticipation => Error::<T>::EthInsufficientParticipation,
+				eth::Error::InvalidTiming => Error::<T>::EthInvalidTiming,
+				eth::Error::InvalidPeriod => Error::<T>::EthInvalidPeriod,
+				eth::Error::Stale => Error::<T>::EthStale,
+				eth::Error::BadExecutionBranch |
+				eth::Error::BadFinalityBranch |
+				eth::Error::BadCommitteeBranch => Error::<T>::EthBadBranch,
+				eth::Error::BadSignature => Error::<T>::EthBadSignature,
+				eth::Error::UnsupportedFork => Error::<T>::EthUnsupportedFork,
+				_ => Error::<T>::EthBadUpdate,
+			})?;
+			let had_next = store.next.is_some();
+			let (rotate, finalized) = (verified.rotate, verified.finalized);
+			eth::apply_update(&mut store, verified);
+			let period = eth::period(store.finalized.slot);
+			if rotate {
+				EthCurrentCommittee::<T>::put(&store.current);
+				Self::deposit_event(Event::EthCommitteeRotated { period });
+			}
+			match &store.next {
+				Some(next) => {
+					if !had_next || rotate {
+						EthNextCommittee::<T>::put(next);
+						Self::deposit_event(Event::EthNextCommitteeLearned { period: period + 1 });
+					}
+				},
+				None => EthNextCommittee::<T>::kill(),
+			}
+			if let Some(f) = finalized {
+				Self::eth_record(f);
+			}
+			Ok(())
+		}
+
+		/// Append a finalized checkpoint to the Ethereum MMR and record it.
+		fn eth_record(f: eth::Finalized) {
+			let leaf = crate::mmr::eth_leaf(
+				f.slot,
+				&f.beacon_root,
+				f.block_number,
+				&f.block_hash,
+				&f.state_root,
+				f.timestamp,
+			);
+			let mut peaks: Vec<H256> = EthMmrPeaks::<T>::get().into_inner();
+			let size = crate::mmr::append_in(crate::mmr::ETH, &mut peaks, EthMmrSize::<T>::get(), leaf);
+			let root = crate::mmr::root_in(crate::mmr::ETH, &peaks, size);
+			EthMmrPeaks::<T>::put(BoundedVec::truncate_from(peaks));
+			EthMmrSize::<T>::put(size);
+			EthFinalized::<T>::put(f);
+			EthSlotAt::<T>::insert(size - 1, f.slot);
+			let checkpoint = EthCheckpoint {
+				finalized: f,
+				mmr_root: root,
+				mmr_size: size,
+				observed_at_block: frame_system::Pallet::<T>::block_number().unique_saturated_into(),
+				observed_at_ms: T::UnixTime::now().as_millis() as u64,
+				observed_parent_hash: H256::from_slice(frame_system::Pallet::<T>::parent_hash().as_ref()),
+			};
+			EthCheckpoints::<T>::insert(f.slot, &checkpoint);
+			Self::deposit_event(Event::EthCheckpointRecorded { checkpoint });
+		}
+
+		pub fn eth_sync_state() -> Option<EthSyncState> {
+			let f = EthFinalized::<T>::get()?;
+			Some(EthSyncState {
+				finalized_slot: f.slot,
+				period: eth::period(f.slot),
+				next_committee_known: EthNextCommittee::<T>::exists(),
+				halted: EthHalted::<T>::get(),
+			})
+		}
+
+		pub fn eth_mmr_root() -> (H256, u64) {
+			let size = EthMmrSize::<T>::get();
+			(crate::mmr::root_in(crate::mmr::ETH, &EthMmrPeaks::<T>::get(), size), size)
 		}
 
 		/// Current attestation set, as the runtime API returns it.

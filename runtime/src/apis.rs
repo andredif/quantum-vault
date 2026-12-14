@@ -190,20 +190,36 @@ impl_runtime_apis! {
 		fn is_halted() -> bool {
 			pallet_checkpoints::Halted::<Runtime>::get()
 		}
-		fn attestation_statement(height: u32) -> Option<pallet_checkpoints::attestation::CheckpointStatement> {
-			pallet_checkpoints::Pallet::<Runtime>::attestation_statement(height)
+		fn attestation_statement(source: u8, height: u64) -> Option<pallet_checkpoints::attestation::CheckpointStatement> {
+			pallet_checkpoints::Pallet::<Runtime>::statement(source, height)
 		}
 		fn attestation_set() -> (u64, Vec<Vec<u8>>) {
 			pallet_checkpoints::Pallet::<Runtime>::attestation_set()
 		}
-		fn attestations(height: u32) -> Vec<(u16, u32)> {
-			pallet_checkpoints::Attestations::<Runtime>::get(height).into_inner()
+		fn attestations(source: u8, height: u64) -> Vec<(u16, u32)> {
+			pallet_checkpoints::Attestations::<Runtime>::get(source, height).into_inner()
 		}
-		fn attestation_interval() -> u32 {
-			pallet_checkpoints::AttestationInterval::<Runtime>::get()
+		fn attestation_interval(source: u8) -> u32 {
+			pallet_checkpoints::Pallet::<Runtime>::interval(source)
 		}
-		fn pending_attestation(member: u16) -> Option<pallet_checkpoints::attestation::CheckpointStatement> {
-			pallet_checkpoints::Pallet::<Runtime>::pending_attestation(member)
+		fn recent_attestation_due(source: u8, count: u32) -> Vec<u64> {
+			pallet_checkpoints::Pallet::<Runtime>::recent_due(source, count)
+		}
+		fn pending_attestations(member: u16) -> Vec<pallet_checkpoints::attestation::CheckpointStatement> {
+			pallet_checkpoints::Pallet::<Runtime>::pending_attestations(member)
+		}
+		fn eth_sync_state() -> Option<pallet_checkpoints::EthSyncState> {
+			pallet_checkpoints::Pallet::<Runtime>::eth_sync_state()
+		}
+		fn eth_finalized() -> Option<pallet_checkpoints::EthCheckpoint> {
+			let slot = pallet_checkpoints::EthFinalized::<Runtime>::get()?.slot;
+			pallet_checkpoints::EthCheckpoints::<Runtime>::get(slot)
+		}
+		fn eth_checkpoint(slot: u64) -> Option<pallet_checkpoints::EthCheckpoint> {
+			pallet_checkpoints::EthCheckpoints::<Runtime>::get(slot)
+		}
+		fn eth_mmr_root() -> (sp_core::H256, u64) {
+			pallet_checkpoints::Pallet::<Runtime>::eth_mmr_root()
 		}
 	}
 

@@ -54,6 +54,9 @@ pub enum Subcommand {
 	/// Relay Bitcoin headers (Esplora or Bitcoin Core) to `pallet-checkpoints`.
 	BtcRelay(crate::btc_relay::BtcRelayCmd),
 
+	/// Relay Ethereum finalized checkpoints (sync-committee light-client updates).
+	EthRelay(crate::eth_relay::EthRelayCmd),
+
 	/// Export a checkpoint attestation (`.qvatt`) from a node, or verify one offline.
 	Attestation(crate::attestation::AttestationCmd),
 

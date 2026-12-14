@@ -23,10 +23,12 @@ sp-core = { workspace = true, features = ["serde"] }
 sp-io = { workspace = true }
 sp-runtime = { workspace = true }
 qv-pq-substrate = { workspace = true }
+snowbridge-beacon-primitives = { version = "0.23.0", default-features = false }
+serde_json = { version = "1", optional = true }
+hex = { version = "0.4", optional = true }
 
 [dev-dependencies]
 sp-io = { workspace = true, features = ["std"] }
-hex = "0.4"
 
 [features]
 default = ["std"]
@@ -42,6 +44,9 @@ std = [
 	"sp-io/std",
 	"sp-runtime/std",
 	"qv-pq-substrate/std",
+	"snowbridge-beacon-primitives/std",
+	"dep:serde_json",
+	"dep:hex",
 ]
 runtime-benchmarks = [
 	"frame-benchmarking/runtime-benchmarks",

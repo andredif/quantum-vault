@@ -7,8 +7,9 @@
 #                                checkpoints and their attestations
 #   scripts/testnet.sh wait N    wait until every running node has finalised block N
 #   scripts/testnet.sh fault     fault-tolerance test (1 of 4 down, then 2 of 4 down)
-#   scripts/testnet.sh relay     start the Bitcoin header relayer (mempool.space -> alice)
-#   scripts/testnet.sh logs [n]  follow the logs (all nodes, or one: alice|bob|charlie|dave|relayer)
+#   scripts/testnet.sh relay     start the relayers: Bitcoin headers (mempool.space -> alice) and
+#                                Ethereum finality (beacon light-client API -> alice)
+#   scripts/testnet.sh logs [n]  follow the logs (all nodes, or one: alice|bob|charlie|dave|relayer|eth-relayer)
 #   scripts/testnet.sh down [-v] stop the testnet (-v also deletes the chain data)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -81,6 +82,19 @@ print(height(sys.argv[1]), height(sys.argv[2]))
 PY
 }
 
+eth_numbers() { # port
+  local r
+  r=$(rpc "$1" state_call '["CheckpointsApi_eth_sync_state","0x"]') || return 0
+  python3 - "$r" <<'PY'
+import json, sys
+b = bytes.fromhex(json.loads(sys.argv[1])["result"][2:])
+if b and b[0] == 1:
+    slot, period = int.from_bytes(b[1:9], "little"), int.from_bytes(b[9:17], "little")
+    nxt, halted = b[17], b[18]
+    print(slot, period, "known" if nxt else "unknown", "HALTED" if halted else "")
+PY
+}
+
 cmd_status() {
   printf '%-8s %-8s %8s %10s %6s\n' node state best finalized peers
   for n in "${NODES[@]}"; do
@@ -98,6 +112,11 @@ cmd_status() {
   if [ -n "$btc" ]; then
     read -r bbest bsettled <<<"$btc"
     echo "bitcoin light client (alice): best #$bbest, settled #$bsettled"
+    local eth; eth=$(eth_numbers "${PORT[alice]}")
+    if [ -n "$eth" ]; then
+      read -r eslot eperiod enext ehalt <<<"$eth"
+      echo "ethereum light client (alice): finalized slot $eslot, period $eperiod, next committee $enext $ehalt"
+    fi
     if [ -x target/release/qv-node ]; then
       target/release/qv-node attestation status --node "http://127.0.0.1:${PORT[alice]}" --last 3 2>/dev/null || true
     fi
@@ -170,8 +189,8 @@ case "${1:-}" in
   status) cmd_status ;;
   wait) cmd_wait "${2:?block number}" "${3:-180}" ;;
   fault) cmd_fault ;;
-  relay) "${COMPOSE[@]}" --profile relay up -d relayer
-         echo "testnet: relayer started; 'scripts/testnet.sh logs relayer' to follow it" ;;
+  relay) "${COMPOSE[@]}" --profile relay up -d relayer eth-relayer
+         echo "testnet: relayers started; 'scripts/testnet.sh logs relayer eth-relayer' to follow them" ;;
   logs) shift; "${COMPOSE[@]}" --profile relay logs -f --tail=50 "$@" ;;
   down) shift; "${COMPOSE[@]}" --profile relay down "$@" ;;
   *) sed -n '2,11p' "$0"; exit 1 ;;

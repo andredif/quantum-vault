@@ -11,6 +11,7 @@ use codec::Encode;
 use frame_support::{assert_noop, assert_ok, pallet_prelude::*, BoundedVec};
 use qv_pq_substrate::consensus::attestation::{keypair_from_suri, CONTEXT};
 use frame_support::traits::Authorize;
+const BTC: u8 = crate::attestation::SOURCE_BITCOIN;
 
 const NAMES: [&str; 4] = ["//Alice", "//Bob", "//Charlie", "//Dave"];
 
@@ -71,10 +72,10 @@ fn three_of_four_dual_signatures_attest_a_checkpoint() {
 			let call = attest_call(st.clone(), m, sign(m as usize, &st));
 			assert!(validate(&call).is_ok());
 			assert_ok!(Checkpoints::attest(authorized(), st.clone(), m, sign(m as usize, &st)));
-			assert_eq!(AttestedAt::<Test>::get(24).is_some(), m == 2, "threshold is 3 of 4");
+			assert_eq!(AttestedAt::<Test>::get(BTC, 24).is_some(), m == 2, "threshold is 3 of 4");
 		}
-		assert!(last_events().iter().any(|e| matches!(e, Event::CheckpointAttested { height: 24, signers: 3 })));
-		assert_eq!(Attestations::<Test>::get(24).len(), 3);
+		assert!(last_events().iter().any(|e| matches!(e, Event::CheckpointAttested { source: BTC, height: 24, signers: 3 })));
+		assert_eq!(Attestations::<Test>::get(BTC, 24).len(), 3);
 		assert_eq!(Checkpoints::pending_attestation(0), None);
 		assert_eq!(Checkpoints::pending_attestation(3), Some(st));
 		// Only the authorized origin.
@@ -123,9 +124,9 @@ fn invalid_attestations_never_enter_the_pool() {
 #[test]
 fn interval_and_set_changes_are_root_only() {
 	ext().execute_with(|| {
-		assert!(Checkpoints::set_attestation_interval(RuntimeOrigin::signed(1), 6).is_err());
-		assert_noop!(Checkpoints::set_attestation_interval(RuntimeOrigin::root(), 0), Error::<Test>::BadInterval);
-		assert_ok!(Checkpoints::set_attestation_interval(RuntimeOrigin::root(), 6));
+		assert!(Checkpoints::set_attestation_interval(RuntimeOrigin::signed(1), BTC, 6).is_err());
+		assert_noop!(Checkpoints::set_attestation_interval(RuntimeOrigin::root(), BTC, 0), Error::<Test>::BadInterval);
+		assert_ok!(Checkpoints::set_attestation_interval(RuntimeOrigin::root(), BTC, 6));
 		// Settled 24 is on the interval; 23 is not.
 		assert_eq!(Checkpoints::latest_due_height(), Some(24));
 		let st23 = Checkpoints::attestation_statement(23).unwrap();
@@ -144,9 +145,9 @@ fn interval_and_set_changes_are_root_only() {
 		assert_eq!(new.set_id, 1);
 		// Threshold of 2 members: both (2/3 of 2 rounds down to 1, +1).
 		assert_ok!(Checkpoints::attest(authorized(), new.clone(), 0, sign(0, &new)));
-		assert!(AttestedAt::<Test>::get(24).is_none());
+		assert!(AttestedAt::<Test>::get(BTC, 24).is_none());
 		assert_ok!(Checkpoints::attest(authorized(), new.clone(), 1, sign(1, &new)));
-		assert!(AttestedAt::<Test>::get(24).is_some());
+		assert!(AttestedAt::<Test>::get(BTC, 24).is_some());
 	});
 }
 

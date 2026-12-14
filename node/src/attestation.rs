@@ -41,7 +41,7 @@ where
 	P: TransactionPool<Block = Block> + ?Sized + 'static,
 {
 	let mut finality = client.finality_notification_stream();
-	let mut submitted: BTreeSet<(u64, u16)> = BTreeSet::new();
+	let mut submitted: BTreeSet<(u8, u64, u16)> = BTreeSet::new();
 	while let Some(notification) = finality.next().await {
 		let at = notification.hash;
 		let api = client.runtime_api();
@@ -52,46 +52,78 @@ where
 				continue
 			}
 			let index = index as u16;
-			let Ok(Some(statement)) = api.pending_attestation(at, index) else { continue };
-			if !submitted.insert((statement.source_height, index)) {
-				continue // already in the pool, waiting for a block
-			}
-			let (ks, pk, msg) = (keystore.clone(), member.clone(), statement.encode());
-			// SLH-DSA signing takes ~0.6 s: keep it off the async executor.
-			let (tx, rx) = futures::channel::oneshot::channel();
-			std::thread::spawn(move || {
-				let _ = tx.send(ks.sign_with(KEY_TYPE, CRYPTO_ID, &pk, &msg));
-			});
-			let Ok(Ok(Some(signature))) = rx.await else {
-				log::warn!(target: LOG, "could not sign the attestation of #{}", statement.source_height);
-				continue
-			};
-			let call = RuntimeCall::Checkpoints(pallet_checkpoints::Call::attest {
-				statement: statement.clone(),
-				member: index,
-				signature: signature.try_into().expect("dual signatures are 12485 bytes"),
-			});
-			let xt = Decode::decode(&mut &build_general(call).encode()[..]).expect("same encoding");
-			match pool.submit_one(at, TransactionSource::Local, xt).await {
-				Ok(_) => log::info!(
-					target: LOG,
-					"✍️  attested Bitcoin #{} (set {set_id}, member {index}, ML-DSA-87 + SLH-DSA)",
-					statement.source_height
-				),
-				Err(e) => log::warn!(target: LOG, "attestation of #{} rejected: {e}", statement.source_height),
+			let Ok(statements) = api.pending_attestations(at, index) else { continue };
+			for statement in statements {
+				let what = format!("{} #{}", source_name(statement.source), statement.source_height);
+				if !submitted.insert((statement.source, statement.source_height, index)) {
+					continue // already in the pool, waiting for a block
+				}
+				let (ks, pk, msg) = (keystore.clone(), member.clone(), statement.encode());
+				// SLH-DSA signing takes ~0.6 s: keep it off the async executor.
+				let (tx, rx) = futures::channel::oneshot::channel();
+				std::thread::spawn(move || {
+					let _ = tx.send(ks.sign_with(KEY_TYPE, CRYPTO_ID, &pk, &msg));
+				});
+				let Ok(Ok(Some(signature))) = rx.await else {
+					log::warn!(target: LOG, "could not sign the attestation of {what}");
+					continue
+				};
+				let call = RuntimeCall::Checkpoints(pallet_checkpoints::Call::attest {
+					statement: statement.clone(),
+					member: index,
+					signature: signature.try_into().expect("dual signatures are 12485 bytes"),
+				});
+				let xt = Decode::decode(&mut &build_general(call).encode()[..]).expect("same encoding");
+				match pool.submit_one(at, TransactionSource::Local, xt).await {
+					Ok(_) => log::info!(
+						target: LOG,
+						"✍️  attested {what} (set {set_id}, member {index}, ML-DSA-87 + SLH-DSA)"
+					),
+					Err(e) => log::warn!(target: LOG, "attestation of {what} rejected: {e}"),
+				}
 			}
 		}
 		// Forget old submissions (only recent heights can still be pending).
 		if submitted.len() > 64 {
-			let keep: Vec<_> = submitted.iter().rev().take(32).copied().collect();
-			submitted = keep.into_iter().collect();
+			// Keep the 16 latest entries of each source.
+			let mut keep = BTreeSet::new();
+			for source in [1u8, 2] {
+				keep.extend(submitted.iter().rev().filter(|e| e.0 == source).take(16).copied());
+			}
+			submitted = keep;
 		}
 	}
 }
 
 // ---------------------------------------------------------------------------
-// qv-node attestation export | verify
+// qv-node attestation status | export | verify
 // ---------------------------------------------------------------------------
+
+/// Source chain of a checkpoint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Source {
+	/// Bitcoin mainnet (height).
+	Btc,
+	/// Ethereum mainnet (beacon slot).
+	Eth,
+}
+
+impl Source {
+	pub fn id(self) -> u8 {
+		match self {
+			Source::Btc => pallet_checkpoints::attestation::SOURCE_BITCOIN,
+			Source::Eth => pallet_checkpoints::attestation::SOURCE_ETHEREUM,
+		}
+	}
+}
+
+pub fn source_name(id: u8) -> &'static str {
+	match id {
+		1 => "bitcoin",
+		2 => "ethereum",
+		_ => "unknown",
+	}
+}
 
 /// Export or verify checkpoint attestations (`.qvatt`).
 #[derive(Debug, Clone, clap::Parser)]
@@ -104,9 +136,12 @@ pub struct AttestationCmd {
 pub enum AttestationAction {
 	/// Build a self-contained `.qvatt` file for a checkpoint, from a node.
 	Export {
-		/// Bitcoin height of the checkpoint.
+		/// Source chain.
+		#[arg(long, value_enum, default_value_t = Source::Btc)]
+		source: Source,
+		/// Bitcoin height or Ethereum beacon slot of the checkpoint.
 		#[arg(long)]
-		height: u32,
+		height: u64,
 		/// Output file.
 		#[arg(long)]
 		out: PathBuf,
@@ -134,8 +169,8 @@ pub enum AttestationAction {
 impl AttestationCmd {
 	pub fn run(&self) -> sc_cli::Result<()> {
 		match &self.action {
-			AttestationAction::Export { height, out, node } => {
-				let file = export(&NodeRpc::new(node), *height)?;
+			AttestationAction::Export { source, height, out, node } => {
+				let file = export(&NodeRpc::new(node), source.id(), *height)?;
 				let report = file.verify().map_err(|e| format!("exported file does not verify: {e}"))?;
 				std::fs::write(out, file.encode())?;
 				println!("{}", serde_json::to_string_pretty(&describe(&file, &report)).unwrap());
@@ -174,11 +209,9 @@ pub fn verify_bytes(bytes: &[u8], expected_set_hash: Option<&str>) -> Result<Val
 fn describe(file: &AttestationFile, report: &pallet_checkpoints::attestation::Verified) -> Value {
 	let st = &file.statement;
 	let disp = |h: &sp_core::H256| String::from_utf8(btc::display_hash(h).to_vec()).unwrap();
-	json!({
+	let mut v = json!({
 		"valid": true,
-		"source": if st.source == 1 { "bitcoin-mainnet" } else { "unknown" },
-		"bitcoin_height": st.source_height,
-		"bitcoin_block_hash": disp(&st.source_block_hash),
+		"source": format!("{}-mainnet", source_name(st.source)),
 		"mmr_root": format!("0x{}", hex::encode(st.accumulator_root)),
 		"mmr_size": st.accumulator_size,
 		"quantum_vault_genesis": format!("0x{}", hex::encode(st.qv_genesis)),
@@ -190,46 +223,50 @@ fn describe(file: &AttestationFile, report: &pallet_checkpoints::attestation::Ve
 		"members": report.members,
 		"threshold": report.threshold,
 		"signatures": "ML-DSA-87 + SLH-DSA-SHAKE-128s (both verified)",
-	})
+	});
+	if st.source == pallet_checkpoints::attestation::SOURCE_BITCOIN {
+		v["bitcoin_height"] = json!(st.source_height);
+		v["bitcoin_block_hash"] = json!(disp(&st.source_block_hash));
+	} else {
+		v["beacon_slot"] = json!(st.source_height);
+		v["beacon_block_root"] = json!(format!("0x{}", hex::encode(st.source_block_hash)));
+		v["note"] = json!("execution block number, hash and state root are in the Ethereum MMR leaf");
+	}
+	v
 }
 
-/// One line per due checkpoint, newest first.
+/// Attestation progress: per source, one line per due checkpoint, newest first.
 pub fn status(node: &NodeRpc, last: u32) -> Result<Vec<String>, String> {
-	let settled: Option<pallet_checkpoints::Tip> = node.runtime_call("CheckpointsApi_settled_tip", ())?;
-	let Some(settled) = settled else { return Ok(vec!["no settled Bitcoin block yet".into()]) };
-	let interval: u32 = node.runtime_call("CheckpointsApi_attestation_interval", ())?;
 	let (set_id, members): (u64, Vec<Vec<u8>>) = node.runtime_call("CheckpointsApi_attestation_set", ())?;
 	let threshold = pallet_checkpoints::attestation::threshold(members.len());
-	let mut lines = vec![format!(
-		"attestation set {set_id}: {} members, threshold {threshold}, every {interval} settled block(s)",
-		members.len()
-	)];
-	let mut height = settled.height - settled.height % interval.max(1);
-	for _ in 0..last {
-		let signers: Vec<(u16, u32)> = node.runtime_call("CheckpointsApi_attestations", height)?;
-		let mark = if signers.len() >= threshold { "attested" } else { "pending" };
-		let who: Vec<String> = signers.iter().map(|(m, b)| format!("{m}@#{b}")).collect();
-		lines.push(format!(
-			"  bitcoin #{height}: {}/{} {mark}  [{}]",
-			signers.len(),
-			members.len(),
-			who.join(" ")
-		));
-		if height < interval {
-			break
+	let mut lines = vec![format!("attestation set {set_id}: {} members, threshold {threshold}", members.len())];
+	for (source, unit) in [(Source::Btc, "settled block(s)"), (Source::Eth, "finalized checkpoint(s)")] {
+		let name = source_name(source.id());
+		let interval: u32 = node.runtime_call("CheckpointsApi_attestation_interval", source.id())?;
+		let due: Vec<u64> = node.runtime_call("CheckpointsApi_recent_attestation_due", (source.id(), last))?;
+		if due.is_empty() {
+			lines.push(format!("{name}: no checkpoint yet"));
+			continue
 		}
-		height -= interval.max(1);
+		lines.push(format!("{name}: every {interval} {unit}"));
+		for height in due {
+			let signers: Vec<(u16, u32)> =
+				node.runtime_call("CheckpointsApi_attestations", (source.id(), height))?;
+			let mark = if signers.len() >= threshold { "attested" } else { "pending" };
+			let who: Vec<String> = signers.iter().map(|(m, b)| format!("{m}@#{b}")).collect();
+			lines.push(format!("  {name} #{height}: {}/{} {mark}  [{}]", signers.len(), members.len(), who.join(" ")));
+		}
 	}
 	Ok(lines)
 }
 
 /// Collect statement, set and signatures (from the block bodies) into a file.
-pub fn export(node: &NodeRpc, height: u32) -> Result<AttestationFile, String> {
+pub fn export(node: &NodeRpc, source: u8, height: u64) -> Result<AttestationFile, String> {
 	let statement: Option<CheckpointStatement> =
-		node.runtime_call("CheckpointsApi_attestation_statement", height)?;
-	let statement = statement.ok_or(format!("no checkpoint at Bitcoin height {height}"))?;
+		node.runtime_call("CheckpointsApi_attestation_statement", (source, height))?;
+	let statement = statement.ok_or(format!("no {} checkpoint at #{height}", source_name(source)))?;
 	let (set_id, members): (u64, Vec<Vec<u8>>) = node.runtime_call("CheckpointsApi_attestation_set", ())?;
-	let attestations: Vec<(u16, u32)> = node.runtime_call("CheckpointsApi_attestations", height)?;
+	let attestations: Vec<(u16, u32)> = node.runtime_call("CheckpointsApi_attestations", (source, height))?;
 	if attestations.is_empty() {
 		return Err(format!("checkpoint #{height} has no attestations (yet)"))
 	}
@@ -358,11 +395,10 @@ mod tests {
 						"CheckpointsApi_attestation_statement" => Some(st2.clone()).encode(),
 						"CheckpointsApi_attestation_set" => set.encode(),
 						"CheckpointsApi_attestations" => attestations.encode(),
-						"CheckpointsApi_settled_tip" => Some(pallet_checkpoints::Tip {
-							height: 979_978,
-							hash: sp_core::H256::repeat_byte(1),
-						})
-						.encode(),
+						"CheckpointsApi_recent_attestation_due" => {
+							let (src, _n) = <(u8, u32)>::decode(&mut &hex::decode(&p[1].as_str()?[2..]).ok()?[..]).ok()?;
+							if src == 1 { vec![979_978u64] } else { vec![] }.encode()
+						},
 						"CheckpointsApi_attestation_interval" => 1u32.encode(),
 						_ => return None,
 					};
@@ -378,10 +414,12 @@ mod tests {
 			};
 			Some(json!({"jsonrpc": "2.0", "id": 1, "result": result}).to_string())
 		});
-		let exported = export(&NodeRpc::new(&url), st.source_height as u32).unwrap();
+		let exported = export(&NodeRpc::new(&url), 1, st.source_height).unwrap();
 		let lines = status(&NodeRpc::new(&url), 1).unwrap();
-		assert_eq!(lines[0], "attestation set 0: 4 members, threshold 3, every 1 settled block(s)");
-		assert!(lines[1].contains("bitcoin #979978: 3/4 attested"), "{lines:?}");
+		assert_eq!(lines[0], "attestation set 0: 4 members, threshold 3");
+		assert_eq!(lines[1], "bitcoin: every 1 settled block(s)");
+		assert!(lines[2].contains("bitcoin #979978: 3/4 attested"), "{lines:?}");
+		assert_eq!(lines[3], "ethereum: no checkpoint yet");
 		assert_eq!(exported.encode(), f.encode(), "export rebuilds exactly the signed file");
 		assert_eq!(exported.verify().unwrap().valid_signers, vec![1, 2, 3]);
 	}
