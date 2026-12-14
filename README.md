@@ -23,7 +23,7 @@ Plan: [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Status
 
-**M3 step 3: Ethereum finalized checkpoints** ✅ (real mainnet updates verified; live test pending)
+**M3 step 3: Ethereum finalized checkpoints** ✅ (verified live: follows mainnet finality, checkpoints attested 4/4)
 
 * A sync-committee light client in `pallet-checkpoints` records every finalized
   Ethereum checkpoint it is shown, with the execution block number, hash and

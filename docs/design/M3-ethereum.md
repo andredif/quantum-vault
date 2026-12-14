@@ -1,7 +1,7 @@
 # M3 step 3 — Ethereum finalized checkpoints
 
 Status: **implemented** (decisions of §7 approved 2026-12-14; §8 has the
-implementation notes). Live test on the Docker testnet pending.
+implementation notes). Verified live on the Docker testnet (2026-12-14).
 Builds on: [`M3-checkpoints.md`](M3-checkpoints.md) (Bitcoin light client) and
 [`M3-attestations.md`](M3-attestations.md) (dual-signature attestations), both done.
 

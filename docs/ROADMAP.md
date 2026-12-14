@@ -115,7 +115,9 @@ Design: [`docs/design/M3-checkpoints.md`](design/M3-checkpoints.md)
       execution block number/hash/state root in an Ethereum MMR), `qv-node eth-relay`, attestations
       by source; tested on real mainnet updates (Fulu, committee rotation 1936 → 1937);
       design: [`docs/design/M3-ethereum.md`](design/M3-ethereum.md)
-- [ ] Step 3 live: the Docker testnet follows mainnet finality and attests Ethereum checkpoints
+- [x] Step 3 live (2026-12-14, Docker testnet): from the genesis start (slot 15,859,712) through the
+      period-1937 rotation to live mainnet finality (slot 15,869,440); Ethereum and Bitcoin checkpoints
+      attested 4/4 side by side; `.qvatt` of slot 15,869,440 exported and verified
 - [ ] Step 3 follow-up: Gloas (Glamsterdam) light-client format, tested on Hoodi; benchmarked weights
 - [ ] Step 4: Solana rooted slots
 - [ ] Step 5: monitoring (checkpoint lag, depth)
