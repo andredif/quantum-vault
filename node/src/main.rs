@@ -7,6 +7,7 @@ mod cli;
 mod attestation;
 mod btc_relay;
 mod eth_relay;
+mod sol_rpc;
 mod pq_tools;
 mod command;
 mod rpc;

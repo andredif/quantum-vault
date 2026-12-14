@@ -6,6 +6,7 @@
 //! results (`frame-benchmarking`), as M2 step 2 did for the base weights.
 
 use core::marker::PhantomData;
+use crate::sol;
 use frame_support::{traits::Get, weights::Weight};
 
 pub trait WeightInfo {
@@ -20,6 +21,9 @@ pub trait WeightInfo {
 	/// 2 pairings), SSZ hashing of headers and up to one sync committee, Merkle
 	/// branches, decompression of 512 keys on a committee change.
 	fn submit_eth_update() -> Weight;
+	/// `observe_solana`: dual-signature verification (as `attest`) plus vote
+	/// bookkeeping and, at the threshold, recording and cleanup.
+	fn observe_solana() -> Weight;
 }
 
 /// Compute of `submit_eth_update`, provisional: Snowbridge benchmarks the same
@@ -89,6 +93,11 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		Weight::from_parts(ETH_UPDATE_COMPUTE_PS, ETH_UPDATE_PROOF)
 			.saturating_add(T::DbWeight::get().reads_writes(ETH_UPDATE_READS, ETH_UPDATE_WRITES))
 	}
+
+	fn observe_solana() -> Weight {
+		Weight::from_parts(ATTEST_COMPUTE_PS, 16_000)
+			.saturating_add(T::DbWeight::get().reads_writes(12, 2 + 2 * sol::MAX_OPEN_TARGETS as u64 + 8))
+	}
 }
 
 impl WeightInfo for () {
@@ -103,5 +112,8 @@ impl WeightInfo for () {
 	}
 	fn submit_eth_update() -> Weight {
 		Weight::from_parts(ETH_UPDATE_COMPUTE_PS, ETH_UPDATE_PROOF)
+	}
+	fn observe_solana() -> Weight {
+		Weight::from_parts(ATTEST_COMPUTE_PS, 16_000)
 	}
 }

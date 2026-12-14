@@ -42,6 +42,13 @@ pub const ETH: Domain = Domain {
 	root: b"quantum-vault/v1/eth-mmr-root",
 };
 
+/// Recorded Solana checkpoints.
+pub const SOL: Domain = Domain {
+	leaf: b"quantum-vault/v1/sol-leaf",
+	node: b"quantum-vault/v1/sol-mmr-node",
+	root: b"quantum-vault/v1/sol-mmr-root",
+};
+
 pub const LEAF_LABEL: &[u8] = BTC.leaf;
 pub const NODE_LABEL: &[u8] = BTC.node;
 pub const ROOT_LABEL: &[u8] = BTC.root;
@@ -81,6 +88,24 @@ pub fn eth_leaf(
 		block_hash.as_bytes(),
 		state_root.as_bytes(),
 		&timestamp.to_le_bytes(),
+	])
+}
+
+/// Leaf committing to one Solana checkpoint:
+/// `SHA-256("quantum-vault/v1/sol-leaf" ‖ slot u64le ‖ parent slot u64le ‖
+/// block height u64le ‖ blockhash ‖ previous blockhash ‖ block time i64le ‖
+/// verification (SCALE))`.
+pub fn sol_leaf(c: &crate::sol::SolCheckpoint) -> H256 {
+	use codec::Encode;
+	sha256(&[
+		SOL.leaf,
+		&c.slot.to_le_bytes(),
+		&c.parent_slot.to_le_bytes(),
+		&c.block_height.to_le_bytes(),
+		c.blockhash.as_bytes(),
+		c.previous_blockhash.as_bytes(),
+		&c.block_time.to_le_bytes(),
+		&c.verification.encode(),
 	])
 }
 

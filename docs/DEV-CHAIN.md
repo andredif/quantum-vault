@@ -122,6 +122,21 @@ hash and state root) and `EthCommitteeRotated` once a day. The pallet checks the
 sync committee's BLS signature (≥ 2/3 of 512) and every Merkle branch; the relayer
 is untrusted.
 
+### Solana checkpoints (phase 1)
+
+Validators started with two or more `--solana-rpc <url>` observe Solana: every
+150 slots on dev chains (9,000 on mainnet), each reads the first finalized block
+at or after the target slot from all its providers and, if they agree, signs it
+with its dual key. When 2/3 of the validators signed the same block it is recorded
+(`checkpoints.SolanaCheckpointRecorded`) with `verification: Attested`: Quantum
+Vault does not verify Solana's own consensus yet, it records what its validators
+agree they saw. `SolanaConflict` / `SolanaTargetsSkipped` are alarms.
+
+```bash
+./target/release/qv-node --dev --solana-rpc https://api.mainnet-beta.solana.com \
+  --solana-rpc https://solana-rpc.publicnode.com
+```
+
 ### Checkpoint attestations
 
 Every validator signs each due checkpoint (dev chains: every settled block; the

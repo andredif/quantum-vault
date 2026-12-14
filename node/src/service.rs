@@ -147,6 +147,7 @@ pub fn new_full<
 	N: sc_network::NetworkBackend<Block, <Block as sp_runtime::traits::Block>::Hash>,
 >(
 	config: Configuration,
+	solana_rpc: Vec<String>,
 ) -> Result<TaskManager, ServiceError> {
 	let sc_service::PartialComponents {
 		client,
@@ -273,7 +274,12 @@ pub fn new_full<
 		task_manager.spawn_handle().spawn(
 			"checkpoint-attestation",
 			None,
-			crate::attestation::run_worker(client.clone(), transaction_pool.clone(), qv_keystore.clone()),
+			crate::attestation::run_worker(
+				client.clone(),
+				transaction_pool.clone(),
+				qv_keystore.clone(),
+				solana_rpc,
+			),
 		);
 	}
 

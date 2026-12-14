@@ -221,6 +221,15 @@ impl_runtime_apis! {
 		fn eth_mmr_root() -> (sp_core::H256, u64) {
 			pallet_checkpoints::Pallet::<Runtime>::eth_mmr_root()
 		}
+		fn sol_state() -> Option<pallet_checkpoints::sol::SolState> {
+			pallet_checkpoints::Pallet::<Runtime>::sol_state()
+		}
+		fn sol_checkpoint(slot: u64) -> Option<pallet_checkpoints::sol::SolCheckpoint> {
+			pallet_checkpoints::SolCheckpoints::<Runtime>::get(slot)
+		}
+		fn sol_mmr_root() -> (sp_core::H256, u64) {
+			pallet_checkpoints::Pallet::<Runtime>::sol_mmr_root()
+		}
 	}
 
 	impl frame_system_rpc_runtime_api::AccountNonceApi<Block, AccountId, Nonce> for Runtime {

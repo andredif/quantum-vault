@@ -165,6 +165,42 @@ fn every_preset_starts_the_ethereum_light_client() {
     });
 }
 
+#[test]
+fn presets_enable_solana_observations_and_validators_observe_for_free() {
+    use pallet_checkpoints::sol;
+    dev_ext().execute_with(|| {
+        let state = Checkpoints::sol_state().expect("enabled by the preset");
+        assert_eq!(state.grid, sol::Grid { anchor: 0, interval: 150 });
+        // The dev chain has one validator (Alice): her observation alone is 1/1 >= 2/3.
+        let o = sol::Observation {
+            version: sol::OBSERVATION_VERSION,
+            qv_genesis: sp_core::H256::from_slice(System::block_hash(0).as_ref()),
+            set_id: 0,
+            source: 3,
+            target_slot: 474_000_150,
+            slot: 474_000_151,
+            parent_slot: 474_000_150,
+            block_height: 452_000_000,
+            blockhash: sp_core::H256::repeat_byte(1),
+            previous_blockhash: sp_core::H256::repeat_byte(2),
+            block_time: 1_797_000_000,
+        };
+        let msg = Checkpoints::sol_message(&o);
+        let sig = att::keypair_from_suri("//Alice").unwrap().sign(&msg, att::CONTEXT).unwrap().to_bytes();
+        let call = RuntimeCall::Checkpoints(pallet_checkpoints::Call::observe_solana {
+            observation: o,
+            member: 0,
+            signature: sig.try_into().unwrap(),
+        });
+        let xt = UncheckedExtrinsic::new_transaction(call, tx_extension(0));
+        let parent = System::parent_hash();
+        assert!(Executive::validate_transaction(TransactionSource::External, xt.clone(), parent).is_ok());
+        assert_ok!(Executive::apply_extrinsic(xt).unwrap());
+        let cp = pallet_checkpoints::SolCheckpoints::<Runtime>::get(474_000_151).unwrap();
+        assert_eq!(cp.verification, sol::Verification::Attested { set_id: 0, signers: 1 });
+    });
+}
+
 fn eth_fixture(name: &str) -> serde_json::Value {
     let path = format!("{}/../pallets/checkpoints/fixtures/eth/{name}", env!("CARGO_MANIFEST_DIR"));
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()

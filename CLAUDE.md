@@ -106,6 +106,8 @@ pallets/checkpoints/src/eth.rs   Ethereum sync-committee light client (pure veri
 pallets/checkpoints/src/eth_mainnet.rs  genesis start (fixtures/eth/genesis-bootstrap.scale, checked by tests)
 pallets/checkpoints/fixtures/eth/  real mainnet light-client data (scripts/fetch-eth-fixtures.sh)
 node/src/eth_relay.rs            `qv-node eth-relay`: beacon light-client API -> submit_eth_update
+pallets/checkpoints/src/sol.rs   Solana phase 1: observation, grid, checkpoint types
+node/src/sol_rpc.rs              Solana RPC providers + agreement (`--solana-rpc`, used by the attestation worker)
 runtime/src/dev_attestation_keys.rs  precomputed dev dual keys (checked by runtime/tests/checkpoints.rs)
 crates/pq-substrate/src/keystore.rs    QvKeystore (LocalKeystore wrapper for ML-DSA keys)
 runtime/src/lib.rs               Signature = QvSignature

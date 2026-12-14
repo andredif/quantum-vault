@@ -85,6 +85,9 @@ fn testnet_genesis(
 			attestation_interval: 1,
 			// Ethereum mainnet trusted start (slot 15,859,712, sync committee period 1936).
 			eth_bootstrap: Some(pallet_checkpoints::eth_mainnet::GENESIS_BOOTSTRAP.to_vec().into()),
+			// Solana (phase 1, attested observations): a target slot every 150 slots
+			// (~1 min) so the testnet shows checkpoints quickly; mainnet: 9,000 (~1 h).
+			sol_interval: 150,
 		},
 	})
 }

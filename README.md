@@ -23,6 +23,14 @@ Plan: [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Status
 
+**M3 step 4: Solana checkpoints, phase 1** ✅ (implemented; live test pending)
+
+* Validators observe finalized Solana blocks at grid slots from at least two
+  RPC providers each; 2/3 agreeing records a checkpoint in a Solana MMR, labelled
+  **attested by the validator set** (Solana's Alpenglow certificates are not yet
+  checkable on chain: no on-chain commitment to its validator set). Phase 2 will
+  verify them (`Certified`).
+
 **M3 step 3: Ethereum finalized checkpoints** ✅ (verified live: follows mainnet finality, checkpoints attested 4/4)
 
 * A sync-committee light client in `pallet-checkpoints` records every finalized

@@ -1,6 +1,7 @@
 # M3 step 4 — Solana checkpoints
 
-Status: **proposal** (awaiting approval before any code)
+Status: **phase 1 implemented** (decisions of §6 approved 2026-12-14; §7 has
+the implementation notes). Live test on the Docker testnet pending.
 Builds on: `M3-checkpoints.md` (Bitcoin), `M3-ethereum.md` (Ethereum),
 `M3-attestations.md` (dual-signature attestations), all live.
 
@@ -123,3 +124,38 @@ only pinning epoch sets (C) or nothing at all (A). BLS12-381 verification over
 | recording rule | **2/3 of the set on an identical observation**, else skip with an alarm event | majority, or all members |
 | two rounds | **observation, then the usual attestation** (uniform `.qvatt`) | one round (validators sign an observation that already includes the next MMR root) |
 | quantum cutoff | **Root halt, records kept** (as Ethereum) | — |
+
+## 7. Implementation notes (phase 1)
+
+* **Code.** `pallets/checkpoints/src/sol.rs` (types, grid), pallet calls
+  `observe_solana` (8, feeless general transaction authorized before the pool),
+  `set_solana_interval` (9, Root: the grid restarts at the next target),
+  `set_solana_halted` (10, Root); `node/src/sol_rpc.rs` (providers, agreement);
+  the observer runs in the attestation worker (`node/src/attestation.rs`), every
+  20 s, only with `--solana-rpc` given at least twice.
+* **What is signed:** SCALE of `("quantum-vault/v1/sol-observation", observation)`
+  with the dual key, so an observation signature can never pass as an attestation
+  signature (test). The observation binds the Quantum Vault genesis and set id.
+* **Rules:** a target is any grid slot at or after `next_target`; the block must
+  be at or after its target, after its parent, and after the last recorded slot;
+  one observation per member and target; at most 8 targets collect votes at once
+  (the oldest is dropped). Reaching 2/3 records the checkpoint, moves
+  `next_target` past it, closes every older target (`SolanaTargetsSkipped`), and
+  forgets their votes. A second, different observation for a target emits
+  `SolanaConflict`.
+* **The MMR leaf includes the verification kind** (`Attested { set_id, signers }`),
+  so a later `Certified` record is distinguishable inside the accumulator too.
+* **Presets:** grid every 150 slots (~1 min) so the testnet shows checkpoints
+  quickly; the mainnet value is 9,000 (`sol::DEFAULT_INTERVAL`). Docker
+  validators read `https://api.mainnet-beta.solana.com` and
+  `https://solana-rpc.publicnode.com` (`QV_SOLANA_RPC_1/2` to change them).
+* **`.qvatt`** for Solana: `qv-node attestation export --source sol --height
+  <slot>`; the report says the block was attested by the set, not verified on chain.
+
+Tests: pallet (disabled without a grid, 3-of-4 recording and late member,
+conflicts and no vote switching, every invalid observation refused by the pool
+check, skipped targets, Root grid change, attestation of a Solana checkpoint,
+SCALE layout for the status script), runtime (preset grid; an observation as a
+feeless general transaction through `Executive`), node (getBlock parsing and
+base58, first block after a skipped target, provider disagreement, too few
+providers, JSON-RPC client against a mock).

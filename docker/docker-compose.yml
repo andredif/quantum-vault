@@ -10,6 +10,8 @@
 # (`--alice` … `--dave`) and an ML-DSA-87 network identity from a fixed, PUBLIC
 # dev node key: never reuse these keys outside this local testnet.
 # P2P runs over Noise XXhfs (X25519 + ML-KEM-768 + HQC-3); see docker/README.md.
+# Each validator observes Solana mainnet from two RPC providers that must agree
+# (QV_SOLANA_RPC_1 / QV_SOLANA_RPC_2 to change them; M3 step 4, phase 1).
 
 name: quantum-vault
 
@@ -28,6 +30,8 @@ services:
       - --chain=local4
       - --alice
       - --name=alice
+      - --solana-rpc=${QV_SOLANA_RPC_1:-https://api.mainnet-beta.solana.com}
+      - --solana-rpc=${QV_SOLANA_RPC_2:-https://solana-rpc.publicnode.com}
       - --base-path=/data
       - --node-key=0000000000000000000000000000000000000000000000000000000000000001
       - --listen-addr=/ip4/0.0.0.0/tcp/30333
@@ -46,6 +50,8 @@ services:
       - --chain=local4
       - --bob
       - --name=bob
+      - --solana-rpc=${QV_SOLANA_RPC_1:-https://api.mainnet-beta.solana.com}
+      - --solana-rpc=${QV_SOLANA_RPC_2:-https://solana-rpc.publicnode.com}
       - --base-path=/data
       - --node-key=0000000000000000000000000000000000000000000000000000000000000002
       - --listen-addr=/ip4/0.0.0.0/tcp/30333
@@ -63,6 +69,8 @@ services:
       - --chain=local4
       - --charlie
       - --name=charlie
+      - --solana-rpc=${QV_SOLANA_RPC_1:-https://api.mainnet-beta.solana.com}
+      - --solana-rpc=${QV_SOLANA_RPC_2:-https://solana-rpc.publicnode.com}
       - --base-path=/data
       - --node-key=0000000000000000000000000000000000000000000000000000000000000003
       - --listen-addr=/ip4/0.0.0.0/tcp/30333
@@ -81,6 +89,8 @@ services:
       - --chain=local4
       - --dave
       - --name=dave
+      - --solana-rpc=${QV_SOLANA_RPC_1:-https://api.mainnet-beta.solana.com}
+      - --solana-rpc=${QV_SOLANA_RPC_2:-https://solana-rpc.publicnode.com}
       - --base-path=/data
       - --node-key=0000000000000000000000000000000000000000000000000000000000000004
       - --listen-addr=/ip4/0.0.0.0/tcp/30333

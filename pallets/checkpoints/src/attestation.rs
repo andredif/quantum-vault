@@ -16,9 +16,12 @@ pub use qv_pq_substrate::consensus::attestation::{PUBLIC_LEN, SIGNATURE_LEN};
 
 /// Statement format version.
 pub const STATEMENT_VERSION: u8 = 1;
-/// Source chain ids: Bitcoin mainnet, Ethereum mainnet (Solana = 3 later).
+/// Source chain ids: Bitcoin, Ethereum and Solana mainnet.
 pub const SOURCE_BITCOIN: u8 = 1;
 pub const SOURCE_ETHEREUM: u8 = 2;
+pub const SOURCE_SOLANA: u8 = 3;
+/// Every source, in id order.
+pub const SOURCES: [u8; 3] = [SOURCE_BITCOIN, SOURCE_ETHEREUM, SOURCE_SOLANA];
 
 /// An encoded dual public key.
 pub type DualPublicKey = [u8; PUBLIC_LEN];
@@ -33,10 +36,10 @@ pub struct CheckpointStatement {
 	/// Genesis hash of the Quantum Vault chain that recorded the checkpoint.
 	pub qv_genesis: H256,
 	pub source: u8,
-	/// Bitcoin height, Ethereum beacon slot (Solana slot later).
+	/// Bitcoin height, Ethereum beacon slot, Solana slot.
 	pub source_height: u64,
 	/// Source block hash (Bitcoin: internal byte order; Ethereum: beacon block root,
-	/// the execution block is in the MMR leaf).
+	/// the execution block is in the MMR leaf; Solana: blockhash).
 	pub source_block_hash: H256,
 	/// Accumulator (MMR) root and size after this block.
 	pub accumulator_root: H256,

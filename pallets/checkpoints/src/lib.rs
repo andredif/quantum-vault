@@ -21,8 +21,13 @@
 //! state root) in a second MMR. Its BLS signatures are *not* post-quantum: Root
 //! halts the source ([`Pallet::set_eth_halted`]) before they can be forged.
 //!
+//! Step 4 (`docs/design/M3-solana.md`), phase 1: **Solana** checkpoints are
+//! *observations attested by the validator set* ([`sol`],
+//! [`Pallet::observe_solana`]): no on-chain verification of Solana itself yet,
+//! and every record says so ([`sol::Verification::Attested`]).
+//!
 //! Step 2 (`docs/design/M3-attestations.md`): the validators sign checkpoints of
-//! both sources with dual ML-DSA-87 + SLH-DSA keys ([`Pallet::attest`]).
+//! every source with dual ML-DSA-87 + SLH-DSA keys ([`Pallet::attest`]).
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
@@ -31,6 +36,7 @@ extern crate alloc;
 pub mod attestation;
 pub mod eth;
 pub mod eth_mainnet;
+pub mod sol;
 pub mod btc;
 pub mod mainnet;
 pub mod mmr;
@@ -44,6 +50,8 @@ mod tests;
 mod tests_attestation;
 #[cfg(test)]
 mod tests_eth;
+#[cfg(test)]
+mod tests_sol;
 
 pub use pallet::*;
 pub use weights::WeightInfo;
@@ -53,6 +61,11 @@ pub const DEFAULT_ATTESTATION_INTERVAL: u32 = 6;
 /// Default attestation interval for Ethereum (finalized checkpoints, one per
 /// epoch at most): about every 51 minutes.
 pub const DEFAULT_ETH_ATTESTATION_INTERVAL: u32 = 8;
+/// Default attestation interval for Solana: every recorded checkpoint (they are
+/// already ~1 h apart).
+pub const DEFAULT_SOL_ATTESTATION_INTERVAL: u32 = 1;
+/// Domain of the message a validator signs for a Solana observation.
+pub const SOL_OBSERVATION_DOMAIN: &[u8] = b"quantum-vault/v1/sol-observation";
 /// Attestations are accepted for the latest due checkpoint and this many before it.
 pub const ATTESTATION_WINDOW: u32 = 4;
 
@@ -170,6 +183,11 @@ sp_api::decl_runtime_apis! {
 		fn eth_finalized() -> Option<EthCheckpoint>;
 		fn eth_checkpoint(slot: u64) -> Option<EthCheckpoint>;
 		fn eth_mmr_root() -> (H256, u64);
+		/// Solana (phase 1, attested observations): grid, next target, latest
+		/// checkpoint, open targets; checkpoint by slot; MMR root and size.
+		fn sol_state() -> Option<sol::SolState>;
+		fn sol_checkpoint(slot: u64) -> Option<sol::SolCheckpoint>;
+		fn sol_mmr_root() -> (H256, u64);
 	}
 }
 
@@ -310,6 +328,52 @@ pub mod pallet {
 	#[pallet::storage]
 	pub type EthHalted<T> = StorageValue<_, bool, ValueQuery>;
 
+	/// Solana target-slot grid; `None`: the Solana source is not enabled.
+	#[pallet::storage]
+	pub type SolGrid<T> = StorageValue<_, sol::Grid>;
+
+	/// Observations are accepted for grid targets at or after this slot.
+	#[pallet::storage]
+	pub type SolNextTarget<T> = StorageValue<_, u64, ValueQuery>;
+
+	/// Targets collecting observations, oldest first.
+	#[pallet::storage]
+	pub type SolOpenTargets<T> =
+		StorageValue<_, BoundedVec<u64, ConstU32<{ sol::MAX_OPEN_TARGETS }>>, ValueQuery>;
+
+	/// Observations by target and observation id, with the members that signed them.
+	#[pallet::storage]
+	pub type SolVotes<T: Config> = StorageDoubleMap<
+		_,
+		Twox64Concat,
+		u64,
+		Identity,
+		H256,
+		(sol::Observation, BoundedVec<u16, T::MaxAttesters>),
+	>;
+
+	/// Which observation a member signed for a target (one per member and target).
+	#[pallet::storage]
+	pub type SolVoted<T> = StorageDoubleMap<_, Twox64Concat, u64, Twox64Concat, u16, H256>;
+
+	/// Recorded Solana checkpoints by slot (never removed).
+	#[pallet::storage]
+	pub type SolCheckpoints<T> = StorageMap<_, Twox64Concat, u64, sol::SolCheckpoint>;
+
+	/// Slot of the Solana MMR leaf with this index.
+	#[pallet::storage]
+	pub type SolSlotAt<T> = StorageMap<_, Twox64Concat, u64, u64>;
+
+	#[pallet::storage]
+	pub type SolMmrPeaks<T> = StorageValue<_, BoundedVec<H256, ConstU32<64>>, ValueQuery>;
+
+	#[pallet::storage]
+	pub type SolMmrSize<T> = StorageValue<_, u64, ValueQuery>;
+
+	/// The Solana source is halted (Root).
+	#[pallet::storage]
+	pub type SolHalted<T> = StorageValue<_, bool, ValueQuery>;
+
 	#[pallet::genesis_config]
 	#[derive(frame_support::DefaultNoBound)]
 	pub struct GenesisConfig<T: Config> {
@@ -322,6 +386,8 @@ pub mod pallet {
 		/// Ethereum start: SCALE-encoded `(eth::Network, trusted block root, eth::Bootstrap)`;
 		/// `None` leaves the Ethereum light client empty.
 		pub eth_bootstrap: Option<sp_core::Bytes>,
+		/// Solana target-slot grid interval (anchor 0); 0 leaves Solana disabled.
+		pub sol_interval: u64,
 		#[serde(skip)]
 		pub _config: core::marker::PhantomData<T>,
 	}
@@ -339,7 +405,7 @@ pub mod pallet {
 				.collect();
 			Pallet::<T>::put_attestation_set(0, &members).expect("too many attestation members");
 			if self.attestation_interval > 0 {
-				for source in [attestation::SOURCE_BITCOIN, attestation::SOURCE_ETHEREUM] {
+				for source in attestation::SOURCES {
 					AttestationInterval::<T>::insert(source, self.attestation_interval);
 				}
 			}
@@ -348,6 +414,9 @@ pub mod pallet {
 					Decode::decode(&mut &bytes.0[..]).expect("eth_bootstrap: bad encoding");
 				Pallet::<T>::eth_initialize(network, root, &bootstrap)
 					.expect("eth_bootstrap does not verify");
+			}
+			if self.sol_interval > 0 {
+				SolGrid::<T>::put(sol::Grid { anchor: 0, interval: self.sol_interval });
 			}
 		}
 	}
@@ -383,6 +452,18 @@ pub mod pallet {
 		EthNextCommitteeLearned { period: u64 },
 		/// Root halted or resumed the Ethereum source.
 		EthHaltedChanged { halted: bool },
+		/// A validator's dual-signed Solana observation was recorded.
+		SolanaObservation { target: u64, member: u16, observation: H256 },
+		/// Validators signed different observations for the same target (an alarm:
+		/// RPC providers or validators disagree).
+		SolanaConflict { target: u64 },
+		/// 2/3 of the set observed the same block: Solana checkpoint recorded.
+		SolanaCheckpointRecorded { checkpoint: sol::SolCheckpoint },
+		/// Grid targets before `up_to` were never recorded (no 2/3 agreement in time).
+		SolanaTargetsSkipped { count: u64, up_to: u64 },
+		/// Root changed the Solana grid, or halted/resumed the source.
+		SolanaGridChanged { grid: sol::Grid },
+		SolanaHaltedChanged { halted: bool },
 	}
 
 	#[pallet::error]
@@ -448,6 +529,18 @@ pub mod pallet {
 		EthBadUpdate,
 		/// Ethereum update: signed in a fork not supported yet (Gloas).
 		EthUnsupportedFork,
+		/// The Solana source is not enabled (no grid).
+		SolNotEnabled,
+		/// The Solana source is halted.
+		SolHalted,
+		/// Not an open grid target (off the grid, or already recorded/passed).
+		SolNotATarget,
+		/// Malformed observation (version, chain, set, slots).
+		SolBadObservation,
+		/// This member already signed an observation for this target.
+		SolAlreadyObserved,
+		/// The observation's dual signature does not verify.
+		SolBadSignature,
 	}
 
 	#[pallet::call]
@@ -598,6 +691,52 @@ pub mod pallet {
 			ensure_root(origin)?;
 			Self::eth_initialize(network, trusted_root, &bootstrap)
 				.map_err(|_| Error::<T>::EthBadUpdate)?;
+			Ok(())
+		}
+
+		/// A validator's dual-signed observation of a finalized Solana block at a grid
+		/// target slot (phase 1). Feeless general transaction, authorized by
+		/// [`Pallet::authorize_observe_solana`] before the pool. When 2/3 of the set
+		/// have signed the same observation it is recorded as a Solana checkpoint.
+		#[pallet::call_index(8)]
+		#[pallet::weight(T::WeightInfo::observe_solana())]
+		#[pallet::authorize(Pallet::<T>::authorize_observe_solana)]
+		#[pallet::weight_of_authorize(T::WeightInfo::attest())]
+		pub fn observe_solana(
+			origin: OriginFor<T>,
+			observation: sol::Observation,
+			member: u16,
+			signature: BoundedVec<u8, ConstU32<{ attestation::SIGNATURE_LEN as u32 }>>,
+		) -> DispatchResult {
+			frame_system::ensure_authorized(origin)?;
+			Self::check_observation(&observation, member, &signature)?;
+			Self::sol_vote(observation, member)
+		}
+
+		/// Change the Solana target grid interval (Root). The grid restarts at the
+		/// next target slot, so pending observations stay valid.
+		#[pallet::call_index(9)]
+		#[pallet::weight(T::DbWeight::get().reads_writes(2, 1))]
+		pub fn set_solana_interval(origin: OriginFor<T>, interval: u64) -> DispatchResult {
+			ensure_root(origin)?;
+			ensure!(interval >= 1, Error::<T>::BadInterval);
+			let anchor = match SolGrid::<T>::get() {
+				Some(_) => SolNextTarget::<T>::get(),
+				None => 0,
+			};
+			let grid = sol::Grid { anchor, interval };
+			SolGrid::<T>::put(grid);
+			Self::deposit_event(Event::SolanaGridChanged { grid });
+			Ok(())
+		}
+
+		/// Halt or resume the Solana source (Root); recorded checkpoints stay.
+		#[pallet::call_index(10)]
+		#[pallet::weight(T::DbWeight::get().writes(1))]
+		pub fn set_solana_halted(origin: OriginFor<T>, halted: bool) -> DispatchResult {
+			ensure_root(origin)?;
+			SolHalted::<T>::put(halted);
+			Self::deposit_event(Event::SolanaHaltedChanged { halted });
 			Ok(())
 		}
 
@@ -875,7 +1014,7 @@ pub mod pallet {
 		}
 
 		pub(crate) fn is_source(source: u8) -> bool {
-			source == attestation::SOURCE_BITCOIN || source == attestation::SOURCE_ETHEREUM
+			attestation::SOURCES.contains(&source)
 		}
 
 		/// Statement for a checkpoint of `source` under the current set.
@@ -896,6 +1035,17 @@ pub mod pallet {
 					let cp = EthCheckpoints::<T>::get(height)?;
 					(
 						cp.finalized.beacon_root,
+						cp.mmr_root,
+						cp.mmr_size,
+						cp.observed_at_block,
+						cp.observed_parent_hash,
+						cp.observed_at_ms,
+					)
+				},
+				attestation::SOURCE_SOLANA => {
+					let cp = SolCheckpoints::<T>::get(height)?;
+					(
+						cp.blockhash,
 						cp.mmr_root,
 						cp.mmr_size,
 						cp.observed_at_block,
@@ -925,10 +1075,10 @@ pub mod pallet {
 		/// Attestation interval of a source.
 		pub fn interval(source: u8) -> u32 {
 			AttestationInterval::<T>::get(source)
-				.unwrap_or(if source == attestation::SOURCE_ETHEREUM {
-					DEFAULT_ETH_ATTESTATION_INTERVAL
-				} else {
-					DEFAULT_ATTESTATION_INTERVAL
+				.unwrap_or(match source {
+					attestation::SOURCE_ETHEREUM => DEFAULT_ETH_ATTESTATION_INTERVAL,
+					attestation::SOURCE_SOLANA => DEFAULT_SOL_ATTESTATION_INTERVAL,
+					_ => DEFAULT_ATTESTATION_INTERVAL,
 				})
 				.max(1)
 		}
@@ -939,6 +1089,7 @@ pub mod pallet {
 			match source {
 				attestation::SOURCE_BITCOIN => SettledTip::<T>::get().map(|t| t.height as u64),
 				attestation::SOURCE_ETHEREUM => EthMmrSize::<T>::get().checked_sub(1),
+				attestation::SOURCE_SOLANA => SolMmrSize::<T>::get().checked_sub(1),
 				_ => None,
 			}
 		}
@@ -947,6 +1098,7 @@ pub mod pallet {
 			match source {
 				attestation::SOURCE_BITCOIN =>
 					Checkpoints::<T>::contains_key(u32::try_from(seq).ok()?).then_some(seq),
+				attestation::SOURCE_SOLANA => SolSlotAt::<T>::get(seq),
 				_ => EthSlotAt::<T>::get(seq),
 			}
 		}
@@ -954,6 +1106,7 @@ pub mod pallet {
 		fn seq_of(source: u8, height: u64) -> Option<u64> {
 			match source {
 				attestation::SOURCE_BITCOIN => Some(height),
+				attestation::SOURCE_SOLANA => SolCheckpoints::<T>::get(height).map(|c| c.mmr_size - 1),
 				_ => EthCheckpoints::<T>::get(height).map(|c| c.mmr_size - 1),
 			}
 		}
@@ -1066,7 +1219,7 @@ pub mod pallet {
 
 		/// The statements `member` should sign now, one per source at most.
 		pub fn pending_attestations(member: u16) -> Vec<attestation::CheckpointStatement> {
-			[attestation::SOURCE_BITCOIN, attestation::SOURCE_ETHEREUM]
+			attestation::SOURCES
 				.into_iter()
 				.filter_map(|s| Self::pending(s, member))
 				.collect()
@@ -1177,6 +1330,183 @@ pub mod pallet {
 				next_committee_known: EthNextCommittee::<T>::exists(),
 				halted: EthHalted::<T>::get(),
 			})
+		}
+
+		// ----- Solana (phase 1: attested observations) -----
+
+		/// The bytes a validator signs for an observation.
+		pub fn sol_message(o: &sol::Observation) -> Vec<u8> {
+			(SOL_OBSERVATION_DOMAIN, o).encode()
+		}
+
+		/// Transaction-pool check of `observe_solana`.
+		pub fn authorize_observe_solana(
+			_source: TransactionSource,
+			observation: &sol::Observation,
+			member: &u16,
+			signature: &BoundedVec<u8, ConstU32<{ attestation::SIGNATURE_LEN as u32 }>>,
+		) -> TransactionValidityWithRefund {
+			Self::check_observation(observation, *member, signature).map_err(|e| {
+				let invalid = match e {
+					Error::<T>::SolNotATarget | Error::<T>::SolAlreadyObserved => InvalidTransaction::Stale,
+					Error::<T>::SolBadSignature => InvalidTransaction::BadProof,
+					Error::<T>::UnknownMember => InvalidTransaction::Custom(2),
+					_ => InvalidTransaction::Custom(4),
+				};
+				TransactionValidityError::Invalid(invalid)
+			})?;
+			let validity = ValidTransaction::with_tag_prefix("QvSolanaObservation")
+				.priority(TransactionPriority::MAX / 2)
+				.and_provides((observation.target_slot, *member))
+				.longevity(64)
+				.propagate(true)
+				.build()?;
+			Ok((validity, Weight::zero()))
+		}
+
+		/// Checks shared by the authorization and the dispatch.
+		pub(crate) fn check_observation(o: &sol::Observation, member: u16, signature: &[u8]) -> Result<(), Error<T>> {
+			ensure!(!SolHalted::<T>::get(), Error::<T>::SolHalted);
+			let grid = SolGrid::<T>::get().ok_or(Error::<T>::SolNotEnabled)?;
+			let genesis = frame_system::Pallet::<T>::block_hash(BlockNumberFor::<T>::from(0u32));
+			let (set_id, _) = AttestationSetInfo::<T>::get();
+			ensure!(
+				o.version == sol::OBSERVATION_VERSION &&
+					o.source == attestation::SOURCE_SOLANA &&
+					o.qv_genesis.as_bytes() == genesis.as_ref() &&
+					o.set_id == set_id,
+				Error::<T>::SolBadObservation
+			);
+			ensure!(
+				grid.is_target(o.target_slot) && o.target_slot >= SolNextTarget::<T>::get(),
+				Error::<T>::SolNotATarget
+			);
+			let last = SolSlotAt::<T>::get(SolMmrSize::<T>::get().saturating_sub(1));
+			ensure!(
+				o.slot >= o.target_slot &&
+					o.parent_slot < o.slot &&
+					o.block_height > 0 &&
+					last.map_or(true, |l| o.slot > l),
+				Error::<T>::SolBadObservation
+			);
+			let key = AttestationMembers::<T>::get(member).ok_or(Error::<T>::UnknownMember)?;
+			ensure!(!SolVoted::<T>::contains_key(o.target_slot, member), Error::<T>::SolAlreadyObserved);
+			ensure!(
+				qv_pq_substrate::consensus::attestation::verify(&key, &Self::sol_message(o), signature),
+				Error::<T>::SolBadSignature
+			);
+			Ok(())
+		}
+
+		/// Forget the votes of a target.
+		fn sol_close(target: u64) {
+			let _ = SolVotes::<T>::clear_prefix(target, u32::MAX, None);
+			let _ = SolVoted::<T>::clear_prefix(target, u32::MAX, None);
+		}
+
+		fn sol_vote(o: sol::Observation, member: u16) -> DispatchResult {
+			let (target, id) = (o.target_slot, o.id());
+			// Open the target if new; drop the oldest open one when full.
+			let mut open = SolOpenTargets::<T>::get();
+			if !open.contains(&target) {
+				if open.is_full() {
+					let oldest = open.remove(0);
+					Self::sol_close(oldest);
+				}
+				let pos = open.iter().position(|t| *t > target).unwrap_or(open.len());
+				open.try_insert(pos, target).map_err(|_| Error::<T>::SolNotATarget)?;
+				SolOpenTargets::<T>::put(&open);
+			}
+			if !SolVotes::<T>::contains_key(target, id) &&
+				SolVotes::<T>::iter_prefix(target).next().is_some()
+			{
+				Self::deposit_event(Event::SolanaConflict { target });
+			}
+			let mut entry = SolVotes::<T>::get(target, id).unwrap_or_else(|| (o.clone(), Default::default()));
+			entry.1.try_push(member).map_err(|_| Error::<T>::BadAttestationSet)?;
+			let signers = entry.1.len();
+			SolVotes::<T>::insert(target, id, &entry);
+			SolVoted::<T>::insert(target, member, id);
+			Self::deposit_event(Event::SolanaObservation { target, member, observation: id });
+			let (set_id, size) = AttestationSetInfo::<T>::get();
+			if signers == attestation::threshold(size as usize) {
+				Self::sol_record(&o, set_id, signers as u16);
+			}
+			Ok(())
+		}
+
+		/// Record an observation that reached 2/3, close the targets up to it.
+		fn sol_record(o: &sol::Observation, set_id: u64, signers: u16) {
+			let mut checkpoint = sol::SolCheckpoint {
+				target_slot: o.target_slot,
+				slot: o.slot,
+				parent_slot: o.parent_slot,
+				block_height: o.block_height,
+				blockhash: o.blockhash,
+				previous_blockhash: o.previous_blockhash,
+				block_time: o.block_time,
+				verification: sol::Verification::Attested { set_id, signers },
+				mmr_root: H256::zero(),
+				mmr_size: 0,
+				observed_at_block: frame_system::Pallet::<T>::block_number().unique_saturated_into(),
+				observed_at_ms: T::UnixTime::now().as_millis() as u64,
+				observed_parent_hash: H256::from_slice(frame_system::Pallet::<T>::parent_hash().as_ref()),
+			};
+			let leaf = crate::mmr::sol_leaf(&checkpoint);
+			let mut peaks: Vec<H256> = SolMmrPeaks::<T>::get().into_inner();
+			let size = crate::mmr::append_in(crate::mmr::SOL, &mut peaks, SolMmrSize::<T>::get(), leaf);
+			checkpoint.mmr_root = crate::mmr::root_in(crate::mmr::SOL, &peaks, size);
+			checkpoint.mmr_size = size;
+			SolMmrPeaks::<T>::put(BoundedVec::truncate_from(peaks));
+			SolMmrSize::<T>::put(size);
+			SolSlotAt::<T>::insert(size - 1, o.slot);
+			SolCheckpoints::<T>::insert(o.slot, &checkpoint);
+
+			let grid = SolGrid::<T>::get().expect("checked by check_observation");
+			let previous_next = SolNextTarget::<T>::get();
+			SolNextTarget::<T>::put(o.target_slot.saturating_add(grid.interval));
+			let mut open = SolOpenTargets::<T>::get();
+			open.retain(|t| {
+				if *t <= o.target_slot {
+					Self::sol_close(*t);
+					false
+				} else {
+					true
+				}
+			});
+			SolOpenTargets::<T>::put(open);
+			let skipped_from = previous_next.max(grid.anchor);
+			if o.target_slot > skipped_from && previous_next > 0 {
+				Self::deposit_event(Event::SolanaTargetsSkipped {
+					count: (o.target_slot - skipped_from) / grid.interval,
+					up_to: o.target_slot,
+				});
+			}
+			Self::deposit_event(Event::SolanaCheckpointRecorded { checkpoint });
+		}
+
+		pub fn sol_state() -> Option<sol::SolState> {
+			let grid = SolGrid::<T>::get()?;
+			let latest = SolMmrSize::<T>::get()
+				.checked_sub(1)
+				.and_then(SolSlotAt::<T>::get)
+				.and_then(SolCheckpoints::<T>::get);
+			let open = SolOpenTargets::<T>::get()
+				.into_iter()
+				.map(|t| (t, SolVotes::<T>::iter_prefix(t).map(|(id, (_, m))| (id, m.len() as u16)).collect()))
+				.collect();
+			Some(sol::SolState {
+				grid,
+				next_target: SolNextTarget::<T>::get(),
+				latest,
+				halted: SolHalted::<T>::get(),
+				open,
+			})
+		}
+
+		pub fn sol_mmr_root() -> (H256, u64) {
+			let size = SolMmrSize::<T>::get();
+			(crate::mmr::root_in(crate::mmr::SOL, &SolMmrPeaks::<T>::get(), size), size)
 		}
 
 		pub fn eth_mmr_root() -> (H256, u64) {

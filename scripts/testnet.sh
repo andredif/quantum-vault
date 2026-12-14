@@ -95,6 +95,22 @@ if b and b[0] == 1:
 PY
 }
 
+sol_numbers() { # port
+  local r
+  r=$(rpc "$1" state_call '["CheckpointsApi_sol_state","0x"]') || return 0
+  python3 - "$r" <<'PY'
+import json, sys
+b = bytes.fromhex(json.loads(sys.argv[1])["result"][2:])
+if b and b[0] == 1:
+    le = lambda o: int.from_bytes(b[o:o + 8], "little")
+    anchor, interval, nxt = le(1), le(9), le(17)
+    latest = "none"
+    if b[25] == 1:   # Some(SolCheckpoint): target, slot, ...
+        latest = str(le(34))
+    print(interval, nxt, latest)
+PY
+}
+
 cmd_status() {
   printf '%-8s %-8s %8s %10s %6s\n' node state best finalized peers
   for n in "${NODES[@]}"; do
@@ -116,6 +132,11 @@ cmd_status() {
     if [ -n "$eth" ]; then
       read -r eslot eperiod enext ehalt <<<"$eth"
       echo "ethereum light client (alice): finalized slot $eslot, period $eperiod, next committee $enext $ehalt"
+    fi
+    local sol; sol=$(sol_numbers "${PORT[alice]}")
+    if [ -n "$sol" ]; then
+      read -r sinterval snext slatest <<<"$sol"
+      echo "solana observations (alice): every $sinterval slots, next target $snext, latest checkpoint slot $slatest"
     fi
     if [ -x target/release/qv-node ]; then
       target/release/qv-node attestation status --node "http://127.0.0.1:${PORT[alice]}" --last 3 2>/dev/null || true

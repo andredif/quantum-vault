@@ -5,6 +5,11 @@ pub struct Cli {
 
 	#[clap(flatten)]
 	pub run: sc_cli::RunCmd,
+
+	/// Solana JSON-RPC provider for checkpoint observations (validators; repeat it:
+	/// at least two independent providers, which must agree, M3 step 4).
+	#[arg(long = "solana-rpc", value_name = "URL")]
+	pub solana_rpc: Vec<String>,
 }
 
 #[derive(Debug, clap::Subcommand)]

@@ -74,6 +74,12 @@ from a beacon API (`QV_BEACON=<url>` to use another one) to alice, signed by
 (slot 15,859,712, one update per ~27 h period), then follows finality every epoch;
 `scripts/testnet.sh status` adds `ethereum light client (alice): finalized slot …`.
 
+Solana needs no relayer: every validator observes it from two RPC providers
+(`QV_SOLANA_RPC_1`, `QV_SOLANA_RPC_2`; defaults: the Solana Foundation's public
+endpoint and publicnode) and the chain records a target slot every 150 slots once
+3 of 4 validators agree. `status` shows `solana observations (alice): …`. Public
+endpoints are rate limited; if the logs show `solana: …` errors, set your own.
+
 Each validator then attests the settled checkpoints with its dual key (ML-DSA-87 +
 SLH-DSA). `scripts/testnet.sh status` shows the last three, e.g.
 `bitcoin #979984: 4/4 attested`. To export one and check it offline:

@@ -17,7 +17,7 @@ use pallet_checkpoints::{
 };
 use qv_pq_substrate::consensus::attestation::{CRYPTO_ID, KEY_TYPE, PUBLIC_LEN};
 use qv_runtime::{opaque::Block, RuntimeCall};
-use sc_client_api::BlockchainEvents;
+use sc_client_api::{BlockchainEvents, HeaderBackend};
 use sc_transaction_pool_api::{TransactionPool, TransactionSource};
 use serde_json::{json, Value};
 use sp_api::ProvideRuntimeApi;
@@ -35,42 +35,73 @@ pub fn insert_dev_key(keystore: &KeystorePtr, seed: &str) -> Result<(), String> 
 		.map_err(|_| "keystore refused the attestation key".to_string())
 }
 
+/// Sign `msg` with the local dual key `pk` on a separate thread (SLH-DSA signing
+/// takes ~0.6 s: keep it off the async executor).
+async fn sign_dual(keystore: &KeystorePtr, pk: &[u8], msg: Vec<u8>) -> Option<Vec<u8>> {
+	let (ks, pk) = (keystore.clone(), pk.to_vec());
+	let (tx, rx) = futures::channel::oneshot::channel();
+	std::thread::spawn(move || {
+		let _ = tx.send(ks.sign_with(KEY_TYPE, CRYPTO_ID, &pk, &msg));
+	});
+	rx.await.ok()?.ok()?
+}
+
+/// Seconds between Solana polls (target slots are at least a minute apart).
+const SOLANA_POLL_SECS: u64 = 20;
+
 /// Attestation worker of a validator. Never returns.
-pub async fn run_worker<P>(client: Arc<FullClient>, pool: Arc<P>, keystore: KeystorePtr)
-where
+///
+/// On every finalized block: sign the pending checkpoint statements of every
+/// source; every [`SOLANA_POLL_SECS`], if `solana_rpc` lists providers, observe
+/// the latest Solana target slot and sign that observation.
+pub async fn run_worker<P>(
+	client: Arc<FullClient>,
+	pool: Arc<P>,
+	keystore: KeystorePtr,
+	solana_rpc: Vec<String>,
+) where
 	P: TransactionPool<Block = Block> + ?Sized + 'static,
 {
+	if !solana_rpc.is_empty() && solana_rpc.len() < crate::sol_rpc::MIN_PROVIDERS {
+		log::warn!(
+			target: LOG,
+			"Solana observations disabled: {} --solana-rpc provider(s), at least {} needed",
+			solana_rpc.len(),
+			crate::sol_rpc::MIN_PROVIDERS
+		);
+	}
+	let observe_solana = solana_rpc.len() >= crate::sol_rpc::MIN_PROVIDERS;
+	let genesis = client.info().genesis_hash;
 	let mut finality = client.finality_notification_stream();
 	let mut submitted: BTreeSet<(u8, u64, u16)> = BTreeSet::new();
+	let mut last_solana = std::time::Instant::now() - std::time::Duration::from_secs(SOLANA_POLL_SECS);
 	while let Some(notification) = finality.next().await {
 		let at = notification.hash;
 		let api = client.runtime_api();
 		let Ok((set_id, members)) = api.attestation_set(at) else { continue };
 		let ours = keystore.keys(KEY_TYPE).unwrap_or_default();
-		for (index, member) in members.iter().enumerate() {
-			if member.len() != PUBLIC_LEN || !ours.contains(member) {
-				continue
-			}
-			let index = index as u16;
-			let Ok(statements) = api.pending_attestations(at, index) else { continue };
+		let mine: Vec<(u16, Vec<u8>)> = members
+			.iter()
+			.enumerate()
+			.filter(|(_, m)| m.len() == PUBLIC_LEN && ours.contains(m))
+			.map(|(i, m)| (i as u16, m.clone()))
+			.collect();
+
+		// 1. Attestations of recorded checkpoints.
+		for (index, member) in &mine {
+			let Ok(statements) = api.pending_attestations(at, *index) else { continue };
 			for statement in statements {
 				let what = format!("{} #{}", source_name(statement.source), statement.source_height);
-				if !submitted.insert((statement.source, statement.source_height, index)) {
+				if !submitted.insert((statement.source, statement.source_height, *index)) {
 					continue // already in the pool, waiting for a block
 				}
-				let (ks, pk, msg) = (keystore.clone(), member.clone(), statement.encode());
-				// SLH-DSA signing takes ~0.6 s: keep it off the async executor.
-				let (tx, rx) = futures::channel::oneshot::channel();
-				std::thread::spawn(move || {
-					let _ = tx.send(ks.sign_with(KEY_TYPE, CRYPTO_ID, &pk, &msg));
-				});
-				let Ok(Ok(Some(signature))) = rx.await else {
+				let Some(signature) = sign_dual(&keystore, member, statement.encode()).await else {
 					log::warn!(target: LOG, "could not sign the attestation of {what}");
 					continue
 				};
 				let call = RuntimeCall::Checkpoints(pallet_checkpoints::Call::attest {
 					statement: statement.clone(),
-					member: index,
+					member: *index,
 					signature: signature.try_into().expect("dual signatures are 12485 bytes"),
 				});
 				let xt = Decode::decode(&mut &build_general(call).encode()[..]).expect("same encoding");
@@ -83,11 +114,70 @@ where
 				}
 			}
 		}
+
+		// 2. Solana observations (phase 1: attested by the validator set).
+		if observe_solana && !mine.is_empty() && last_solana.elapsed().as_secs() >= SOLANA_POLL_SECS {
+			last_solana = std::time::Instant::now();
+			if let Ok(Some(state)) = api.sol_state(at) {
+				if !state.halted {
+					let urls = solana_rpc.clone();
+					let (tx, rx) = futures::channel::oneshot::channel();
+					std::thread::spawn(move || {
+						let ps: Vec<Box<dyn crate::sol_rpc::SolanaSource + Send>> = urls
+							.iter()
+							.map(|u| Box::new(crate::sol_rpc::SolanaRpc::new(u)) as _)
+							.collect();
+						let _ = tx.send(crate::sol_rpc::observe(&ps, state.grid, state.next_target));
+					});
+					match rx.await {
+						Ok(Ok(Some((target, b)))) =>
+							for (index, member) in &mine {
+								if !submitted.insert((pallet_checkpoints::attestation::SOURCE_SOLANA, target, *index)) {
+									continue
+								}
+								let observation = pallet_checkpoints::sol::Observation {
+									version: pallet_checkpoints::sol::OBSERVATION_VERSION,
+									qv_genesis: sp_core::H256::from_slice(genesis.as_ref()),
+									set_id,
+									source: pallet_checkpoints::attestation::SOURCE_SOLANA,
+									target_slot: target,
+									slot: b.slot,
+									parent_slot: b.parent_slot,
+									block_height: b.block_height,
+									blockhash: b.blockhash,
+									previous_blockhash: b.previous_blockhash,
+									block_time: b.block_time,
+								};
+								let msg = (pallet_checkpoints::SOL_OBSERVATION_DOMAIN, &observation).encode();
+								let Some(signature) = sign_dual(&keystore, member, msg).await else { continue };
+								let call = RuntimeCall::Checkpoints(pallet_checkpoints::Call::observe_solana {
+									observation,
+									member: *index,
+									signature: signature.try_into().expect("dual signatures are 12485 bytes"),
+								});
+								let xt = Decode::decode(&mut &build_general(call).encode()[..]).expect("same encoding");
+								match pool.submit_one(at, TransactionSource::Local, xt).await {
+									Ok(_) => log::info!(
+										target: LOG,
+										"👁️  observed solana target {target}: slot {} (member {index})",
+										b.slot
+									),
+									Err(e) => log::warn!(target: LOG, "solana observation of {target} rejected: {e}"),
+								}
+							},
+						Ok(Ok(None)) => {},
+						Ok(Err(e)) => log::warn!(target: LOG, "solana: {e}"),
+						Err(_) => {},
+					}
+				}
+			}
+		}
+
 		// Forget old submissions (only recent heights can still be pending).
-		if submitted.len() > 64 {
+		if submitted.len() > 96 {
 			// Keep the 16 latest entries of each source.
 			let mut keep = BTreeSet::new();
-			for source in [1u8, 2] {
+			for source in pallet_checkpoints::attestation::SOURCES {
 				keep.extend(submitted.iter().rev().filter(|e| e.0 == source).take(16).copied());
 			}
 			submitted = keep;
@@ -106,6 +196,8 @@ pub enum Source {
 	Btc,
 	/// Ethereum mainnet (beacon slot).
 	Eth,
+	/// Solana mainnet (slot; phase 1: attested by the validator set).
+	Sol,
 }
 
 impl Source {
@@ -113,6 +205,7 @@ impl Source {
 		match self {
 			Source::Btc => pallet_checkpoints::attestation::SOURCE_BITCOIN,
 			Source::Eth => pallet_checkpoints::attestation::SOURCE_ETHEREUM,
+			Source::Sol => pallet_checkpoints::attestation::SOURCE_SOLANA,
 		}
 	}
 }
@@ -121,6 +214,7 @@ pub fn source_name(id: u8) -> &'static str {
 	match id {
 		1 => "bitcoin",
 		2 => "ethereum",
+		3 => "solana",
 		_ => "unknown",
 	}
 }
@@ -139,7 +233,7 @@ pub enum AttestationAction {
 		/// Source chain.
 		#[arg(long, value_enum, default_value_t = Source::Btc)]
 		source: Source,
-		/// Bitcoin height or Ethereum beacon slot of the checkpoint.
+		/// Bitcoin height, Ethereum beacon slot or Solana slot of the checkpoint.
 		#[arg(long)]
 		height: u64,
 		/// Output file.
@@ -227,6 +321,13 @@ fn describe(file: &AttestationFile, report: &pallet_checkpoints::attestation::Ve
 	if st.source == pallet_checkpoints::attestation::SOURCE_BITCOIN {
 		v["bitcoin_height"] = json!(st.source_height);
 		v["bitcoin_block_hash"] = json!(disp(&st.source_block_hash));
+	} else if st.source == pallet_checkpoints::attestation::SOURCE_SOLANA {
+		v["solana_slot"] = json!(st.source_height);
+		v["solana_blockhash"] = json!(bs58::encode(st.source_block_hash.0).into_string());
+		v["note"] = json!(
+			"phase 1: the Solana block was observed and attested by 2/3 of the Quantum Vault validator set, \
+			 not verified on chain"
+		);
 	} else {
 		v["beacon_slot"] = json!(st.source_height);
 		v["beacon_block_root"] = json!(format!("0x{}", hex::encode(st.source_block_hash)));
@@ -240,7 +341,11 @@ pub fn status(node: &NodeRpc, last: u32) -> Result<Vec<String>, String> {
 	let (set_id, members): (u64, Vec<Vec<u8>>) = node.runtime_call("CheckpointsApi_attestation_set", ())?;
 	let threshold = pallet_checkpoints::attestation::threshold(members.len());
 	let mut lines = vec![format!("attestation set {set_id}: {} members, threshold {threshold}", members.len())];
-	for (source, unit) in [(Source::Btc, "settled block(s)"), (Source::Eth, "finalized checkpoint(s)")] {
+	for (source, unit) in [
+		(Source::Btc, "settled block(s)"),
+		(Source::Eth, "finalized checkpoint(s)"),
+		(Source::Sol, "observed checkpoint(s), attested by the validator set"),
+	] {
 		let name = source_name(source.id());
 		let interval: u32 = node.runtime_call("CheckpointsApi_attestation_interval", source.id())?;
 		let due: Vec<u64> = node.runtime_call("CheckpointsApi_recent_attestation_due", (source.id(), last))?;
