@@ -73,7 +73,7 @@ impl Metrics {
 			unattested: gauge(
 				r,
 				"qv_attestation_unattested_due",
-				"Due checkpoints (newest excepted) still under 2/3 of the set",
+				"Due checkpoints newer than the latest attested one (the newest excepted)",
 				&["source"],
 			)?,
 			halted: gauge(r, "qv_source_halted", "1 if Root halted the source", &["source"])?,
@@ -111,7 +111,7 @@ impl Metrics {
 			if let Some((h, _)) = s.due.iter().find(|(_, n)| *n >= m.threshold) {
 				self.latest_attested.with_label_values(&l).set(*h);
 			}
-			let missing = s.due.iter().skip(1).filter(|(_, n)| *n < m.threshold).count();
+			let missing = monitor::unattested(&s.due, m.threshold);
 			self.unattested.with_label_values(&l).set(missing as u64);
 		}
 		self.local_attester.with_label_values(&[]).set(local_attester as u64);
@@ -320,7 +320,8 @@ mod tests {
 			set_id: 0,
 			members: 4,
 			threshold: 3,
-			btc: src(980_153, now as i64 - 3_000, vec![(980_153, 4), (980_152, 0), (980_151, 0)]),
+			// Catching up: nothing attested yet.
+			btc: src(980_153, now as i64 - 3_000, vec![(980_153, 0), (980_152, 0), (980_151, 0)]),
 			btc_best: Some(980_159),
 			eth: src(15_870_112, now as i64 - 900, vec![(15_870_112, 4)]),
 			eth_period: Some(1937),
@@ -345,8 +346,9 @@ mod tests {
 		assert_eq!(get(&m.source_age, &["bitcoin"]), 3_000);
 		assert_eq!(get(&m.recorded_age, &["solana"]), 30);
 		assert_eq!(get(&m.signers, &["solana"]), 2);
-		assert_eq!(get(&m.latest_attested, &["bitcoin"]), 980_153);
-		assert_eq!(get(&m.unattested, &["bitcoin"]), 2, "the two catch-up blocks");
+		assert_eq!(get(&m.latest_attested, &["ethereum"]), 15_870_112);
+		assert_eq!(get(&m.unattested, &["bitcoin"]), 2, "nothing attested behind the newest");
+		assert_eq!(get(&m.unattested, &["ethereum"]), 0);
 		assert_eq!(get(&m.local_attester, &[]), 1);
 		assert_eq!(get(&m.health, &["bitcoin", "attestations"]), Level::Warning as u64);
 		assert_eq!(m.events.with_label_values(&["SolanaConflict"]).get(), 1);
@@ -362,7 +364,11 @@ mod tests {
 		let lines = health_lines(&f, true);
 		assert_eq!(lines.last().unwrap(), "health: WARNING");
 		assert_eq!(lines.len(), 2, "{lines:?}");
-		assert!(lines[0].starts_with("[WARN] bitcoin: 2 due checkpoint(s)"));
+		assert!(lines[0].starts_with("[WARN] bitcoin: 2 due checkpoint(s) since"), "{lines:?}");
+		// Skipped checkpoints behind an attested one are covered by it: no alarm.
+		let mut s = snapshot();
+		s.btc.due = vec![(980_153, 4), (980_152, 0), (980_151, 0)];
+		assert_eq!(monitor::overall(&monitor::evaluate(&s, &Thresholds::default())), Level::Ok);
 	}
 
 	#[test]

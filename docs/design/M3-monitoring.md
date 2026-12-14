@@ -94,9 +94,13 @@ block on the node itself, nothing on chain.
   counts, halted; plus the Bitcoin best tip, the Ethereum period / next committee /
   time into the period, the Solana grid and open/conflicting targets. Both the node
   task and the CLI use it, so they always agree.
-* **Health rules** live in `monitor::evaluate` (pallet crate, `std`): the newest
-  due checkpoint is exempt from the attestation check (the set needs a block or
-  two to sign); Solana age is measured from when Quantum Vault recorded the
+* **Health rules** live in `monitor::evaluate` (pallet crate, `std`). The
+  attestation check counts the due checkpoints **newer than the latest attested
+  one**, the newest exempt while it is being signed: validators sign only the
+  latest due checkpoint, and an attested checkpoint's MMR root covers the older
+  ones, so checkpoints skipped behind it (several settling in one block, catch-up)
+  are not missing. (First version counted every unattested due checkpoint: a false
+  critical alarm after the catch-up, fixed after the live test.) Solana age is measured from when Quantum Vault recorded the
   checkpoint, in grid intervals of 0.4 s slots; a current Solana conflict is an
   open target with more than one observation.
 * **Node task** (`node/src/monitoring.rs`): every 5 finalized blocks, one runtime

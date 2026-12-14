@@ -115,10 +115,13 @@ fn level(value: u64, warn: u64, crit: u64) -> Level {
 	}
 }
 
-/// Unattested due checkpoints, ignoring the newest one while it is younger than
-/// a grace period (the set needs a block or two to sign).
-fn unattested(s: &SourceMonitor, threshold: u16) -> usize {
-	s.due.iter().skip(1).filter(|(_, n)| *n < threshold).count()
+/// Due checkpoints (newest first) newer than the latest attested one, the newest
+/// exempt while the set signs it. An attested checkpoint covers the older ones (its
+/// MMR root contains them), and validators only sign the latest due one, so
+/// checkpoints skipped behind an attested one are not missing.
+#[cfg(feature = "std")]
+pub fn unattested(due: &[(u64, u16)], threshold: u16) -> usize {
+	due.iter().position(|(_, n)| *n >= threshold).unwrap_or(due.len()).saturating_sub(1)
 }
 
 /// Health findings, one per check that applies (OK ones included).
@@ -159,7 +162,7 @@ pub fn evaluate(m: &Monitoring, t: &Thresholds) -> Vec<Finding> {
 				);
 			},
 		}
-		let missing = unattested(s, m.threshold);
+		let missing = unattested(&s.due, m.threshold);
 		let l = if missing >= t.unattested_crit {
 			Level::Critical
 		} else if missing > 0 {
@@ -167,7 +170,12 @@ pub fn evaluate(m: &Monitoring, t: &Thresholds) -> Vec<Finding> {
 		} else {
 			Level::Ok
 		};
-		push(name, "attestations", l, format!("{name}: {missing} due checkpoint(s) under 2/3 of the set"));
+		push(
+			name,
+			"attestations",
+			l,
+			format!("{name}: {missing} due checkpoint(s) since the latest one attested by 2/3 of the set"),
+		);
 	}
 	if m.sol.height.is_some() || m.sol_open_targets > 0 {
 		let l = if m.sol_conflicting_targets > 0 { Level::Warning } else { Level::Ok };
@@ -254,9 +262,10 @@ mod tests {
 	fn missing_attestations_conflicts_halts_and_committee() {
 		let t = Thresholds::default();
 		let mut m = healthy();
-		// The newest due checkpoint is still being signed: fine. Older ones missing: not.
-		m.btc.due = alloc::vec![(5, 1), (4, 4), (3, 4)];
-		m.eth.due = alloc::vec![(5, 4), (4, 0), (3, 2), (2, 0)];
+		// The newest due checkpoint is still being signed: fine. Skipped ones behind an
+		// attested one: fine (covered). Nothing attested for 3 intervals: not.
+		m.btc.due = alloc::vec![(5, 1), (4, 4), (3, 0), (2, 0)];
+		m.eth.due = alloc::vec![(5, 0), (4, 0), (3, 2), (2, 0)];
 		m.sol_conflicting_targets = 1;
 		m.sol.halted = true;
 		m.eth_next_committee_known = false;
