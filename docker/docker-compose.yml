@@ -4,6 +4,7 @@
 #   scripts/testnet.sh up       # start alice, bob, charlie, dave
 #   scripts/testnet.sh status   # best / finalised block and peers per node
 #   scripts/testnet.sh fault    # 1 of 4 down: finality continues; 2 of 4 down: it stalls
+#   scripts/testnet.sh monitoring  # Prometheus + Grafana (checkpoint dashboard, alerts)
 #   scripts/testnet.sh down     # stop (add -v to wipe the chain data)
 #
 # Every node is an Aura + GRANDPA validator with ML-DSA-87 consensus keys
@@ -50,6 +51,7 @@ services:
       - --chain=local4
       - --bob
       - --name=bob
+      - --prometheus-external
       - --solana-rpc=${QV_SOLANA_RPC_1:-https://api.mainnet-beta.solana.com}
       - --solana-rpc=${QV_SOLANA_RPC_2:-https://solana-rpc.publicnode.com}
       - --base-path=/data
@@ -69,6 +71,7 @@ services:
       - --chain=local4
       - --charlie
       - --name=charlie
+      - --prometheus-external
       - --solana-rpc=${QV_SOLANA_RPC_1:-https://api.mainnet-beta.solana.com}
       - --solana-rpc=${QV_SOLANA_RPC_2:-https://solana-rpc.publicnode.com}
       - --base-path=/data
@@ -89,6 +92,7 @@ services:
       - --chain=local4
       - --dave
       - --name=dave
+      - --prometheus-external
       - --solana-rpc=${QV_SOLANA_RPC_1:-https://api.mainnet-beta.solana.com}
       - --solana-rpc=${QV_SOLANA_RPC_2:-https://solana-rpc.publicnode.com}
       - --base-path=/data
@@ -138,6 +142,40 @@ services:
       - --suri=//Eve
       - --interval=60
 
+  # Monitoring (M3 step 5): `scripts/testnet.sh monitoring`. Grafana on
+  # http://127.0.0.1:3000 (admin / admin on first login), Prometheus on :9090.
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    container_name: qv-prometheus
+    profiles: [monitoring]
+    restart: unless-stopped
+    networks: [qv]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=15d
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    ports: ["127.0.0.1:9090:9090"]
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    container_name: qv-grafana
+    profiles: [monitoring]
+    restart: unless-stopped
+    networks: [qv]
+    depends_on: [prometheus]
+    environment:
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
+      - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/var/lib/grafana/dashboards/checkpoints.json
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports: ["127.0.0.1:3000:3000"]
+
 networks:
   qv: {}
 
@@ -146,3 +184,5 @@ volumes:
   bob-data: {}
   charlie-data: {}
   dave-data: {}
+  prometheus-data: {}
+  grafana-data: {}

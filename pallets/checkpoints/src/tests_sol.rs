@@ -248,3 +248,26 @@ fn sol_state_layout_used_by_the_status_script() {
 		assert_eq!((b[0], le(1), le(9), le(17), b[25], le(26), le(34)), (1, 0, 150, 300, 1, 150, 152));
 	});
 }
+
+#[test]
+fn monitoring_snapshot_reports_solana() {
+	let k = keys();
+	ext(&k).execute_with(|| {
+		set_now(1_797_000_100);
+		for m in 0..3 {
+			assert_ok!(observe(&k[m], m as u16, &obs(150, 152, 1)));
+		}
+		// Two validators disagree on the next target.
+		assert_ok!(observe(&k[0], 0, &obs(300, 300, 2)));
+		assert_ok!(observe(&k[1], 1, &obs(300, 300, 3)));
+		let m = Checkpoints::monitoring();
+		assert_eq!((m.members, m.threshold), (4, 3));
+		assert_eq!(m.sol.height, Some(152));
+		assert_eq!(m.sol.total, 1);
+		assert_eq!(m.sol.due, vec![(152, 0)]);
+		assert_eq!((m.sol_open_targets, m.sol_conflicting_targets, m.sol_next_target), (1, 1, 300));
+		assert_eq!(m.btc.height, None);
+		let f = crate::monitor::evaluate(&m, &Default::default());
+		assert!(f.iter().any(|x| x.check == "conflicts" && x.level == crate::monitor::Level::Warning));
+	});
+}

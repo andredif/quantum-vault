@@ -1,0 +1,884 @@
+{
+ "uid": "qv-checkpoints",
+ "title": "Quantum Vault \u2014 checkpoints",
+ "schemaVersion": 39,
+ "version": 1,
+ "refresh": "30s",
+ "time": {
+  "from": "now-6h",
+  "to": "now"
+ },
+ "tags": [
+  "quantum-vault"
+ ],
+ "panels": [
+  {
+   "id": 1,
+   "type": "stat",
+   "title": "Overall health (0 ok, 1 warn, 2 crit)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "qv-prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max(qv_health)",
+     "legendFormat": "health",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "qv-prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 1
+       },
+       {
+        "color": "red",
+        "value": 2
+       }
+      ]
+     }
+    }
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "background",
+    "graphMode": "none"
+   }
+  },
+  {
+   "id": 2,
+   "type": "stat",
+   "title": "Attestation set",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "qv-prometheus"
+   },
+   "gridPos": {
+    "x": 6,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max(qv_attestation_set{field=\"members\"})",
+     "legendFormat": "members",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "qv-prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none"
+    }
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "background",
+    "graphMode": "none"
+   }
+  },
+  {
+   "id": 3,
+   "type": "stat",
+   "title": "Nodes up",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "qv-prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(up{job=\"quantum-vault\"})",
+     "legendFormat": "up",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "qv-prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none"
+    }
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "background",
+    "graphMode": "none"
+   }
+  },
+  {
+   "id": 4,
+   "type": "stat",
+   "title": "Alarm events (1 h)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "qv-prometheus"
+   },
+   "gridPos": {
+    "x": 18,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (event) (increase(qv_events_total{event=~\"SolanaConflict|SolanaTargetsSkipped|DeepReorgDetected|Reorg|EthHaltedChanged|SolanaHaltedChanged\"}[1h]))",
+     "legendFormat": "{{event}}",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "qv-prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none"
+    }
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "background",
+    "graphMode": "none"
+   }
+  },
+  {
+   "id": 5,
+   "type": "row",
+   "title": "Bitcoin",
+   "gridPos": {
+    "x": 0,
+    "y": 4,
+    "w": 24,
+    "h": 1
+   },
+   "collapsed": false
+  },
+  {
+   "id": 6,
+   "type": "stat",
+   "title": "Latest checkpoint",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "qv-prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 5,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max(qv_checkpoint_height{source=\"bitcoin\"})",
+     "legendFormat": "bitcoin",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "qv-prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none"
+    }
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "background",
+    "graphMode": "none"
+   }
+  },
+  {
+   "id": 7,
+   "type": "stat",
+   "title": "Source block age",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "qv-prometheus"
+   },
+   "gridPos": {
+    "x": 6,
+    "y": 5,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max(qv_checkpoint_source_age_seconds{source=\"bitcoin\"})",
+     "legendFormat": "bitcoin",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "qv-prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    }
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "background",
+    "graphMode": "none"
+   }
+  },
+  {
+   "id": 8,
+   "type": "stat",
+   "title": "Signers of latest due",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "qv-prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 5,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max(qv_attestation_signers{source=\"bitcoin\"})",
+     "legendFormat": "bitcoin",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "qv-prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none"
+    }
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "background",
+    "graphMode": "none"
+   }
+  },
+  {
+   "id": 9,
+   "type": "stat",
+   "title": "Health",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "qv-prometheus"
+   },
+   "gridPos": {
+    "x": 18,
+    "y": 5,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max(qv_health{source=\"bitcoin\"})",
+     "legendFormat": "bitcoin",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "qv-prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 1
+       },
+       {
+        "color": "red",
+        "value": 2
+       }
+      ]
+     }
+    }
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "background",
+    "graphMode": "none"
+   }
+  },
+  {
+   "id": 10,
+   "type": "row",
+   "title": "Ethereum",
+   "gridPos": {
+    "x": 0,
+    "y": 9,
+    "w": 24,
+    "h": 1
+   },
+   "collapsed": false
+  },
+  {
+   "id": 11,
+   "type": "stat",
+   "title": "Latest checkpoint",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "qv-prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 10,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max(qv_checkpoint_height{source=\"ethereum\"})",
+     "legendFormat": "ethereum",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "qv-prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none"
+    }
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "background",
+    "graphMode": "none"
+   }
+  },
+  {
+   "id": 12,
+   "type": "stat",
+   "title": "Source block age",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "qv-prometheus"
+   },
+   "gridPos": {
+    "x": 6,
+    "y": 10,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max(qv_checkpoint_source_age_seconds{source=\"ethereum\"})",
+     "legendFormat": "ethereum",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "qv-prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    }
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "background",
+    "graphMode": "none"
+   }
+  },
+  {
+   "id": 13,
+   "type": "stat",
+   "title": "Signers of latest due",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "qv-prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 10,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max(qv_attestation_signers{source=\"ethereum\"})",
+     "legendFormat": "ethereum",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "qv-prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none"
+    }
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "background",
+    "graphMode": "none"
+   }
+  },
+  {
+   "id": 14,
+   "type": "stat",
+   "title": "Health",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "qv-prometheus"
+   },
+   "gridPos": {
+    "x": 18,
+    "y": 10,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max(qv_health{source=\"ethereum\"})",
+     "legendFormat": "ethereum",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "qv-prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 1
+       },
+       {
+        "color": "red",
+        "value": 2
+       }
+      ]
+     }
+    }
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "background",
+    "graphMode": "none"
+   }
+  },
+  {
+   "id": 15,
+   "type": "row",
+   "title": "Solana",
+   "gridPos": {
+    "x": 0,
+    "y": 14,
+    "w": 24,
+    "h": 1
+   },
+   "collapsed": false
+  },
+  {
+   "id": 16,
+   "type": "stat",
+   "title": "Latest checkpoint",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "qv-prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 15,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max(qv_checkpoint_height{source=\"solana\"})",
+     "legendFormat": "solana",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "qv-prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none"
+    }
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "background",
+    "graphMode": "none"
+   }
+  },
+  {
+   "id": 17,
+   "type": "stat",
+   "title": "Recorded age",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "qv-prometheus"
+   },
+   "gridPos": {
+    "x": 6,
+    "y": 15,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max(qv_checkpoint_recorded_age_seconds{source=\"solana\"})",
+     "legendFormat": "solana",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "qv-prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    }
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "background",
+    "graphMode": "none"
+   }
+  },
+  {
+   "id": 18,
+   "type": "stat",
+   "title": "Signers of latest due",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "qv-prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 15,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max(qv_attestation_signers{source=\"solana\"})",
+     "legendFormat": "solana",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "qv-prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none"
+    }
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "background",
+    "graphMode": "none"
+   }
+  },
+  {
+   "id": 19,
+   "type": "stat",
+   "title": "Health",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "qv-prometheus"
+   },
+   "gridPos": {
+    "x": 18,
+    "y": 15,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max(qv_health{source=\"solana\"})",
+     "legendFormat": "solana",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "qv-prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 1
+       },
+       {
+        "color": "red",
+        "value": 2
+       }
+      ]
+     }
+    }
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "background",
+    "graphMode": "none"
+   }
+  },
+  {
+   "id": 20,
+   "type": "timeseries",
+   "title": "Source age by source",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "qv-prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 19,
+    "w": 12,
+    "h": 7
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max by (source) (qv_checkpoint_source_age_seconds)",
+     "legendFormat": "{{source}}",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "qv-prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    }
+   }
+  },
+  {
+   "id": 21,
+   "type": "timeseries",
+   "title": "Unattested due checkpoints",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "qv-prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 19,
+    "w": 12,
+    "h": 7
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max by (source) (qv_attestation_unattested_due)",
+     "legendFormat": "{{source}}",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "qv-prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none"
+    }
+   }
+  },
+  {
+   "id": 22,
+   "type": "timeseries",
+   "title": "Checkpoints recorded (MMR leaves)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "qv-prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 26,
+    "w": 12,
+    "h": 7
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max by (source) (qv_checkpoints_total)",
+     "legendFormat": "{{source}}",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "qv-prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none"
+    }
+   }
+  },
+  {
+   "id": 23,
+   "type": "timeseries",
+   "title": "Checkpoint events per hour",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "qv-prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 26,
+    "w": 12,
+    "h": 7
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (event) (increase(qv_events_total[1h]))",
+     "legendFormat": "{{event}}",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "qv-prometheus"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none"
+    }
+   }
+  }
+ ]
+}

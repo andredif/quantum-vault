@@ -127,8 +127,10 @@ Design: [`docs/design/M3-checkpoints.md`](design/M3-checkpoints.md)
       Ethereum
 - [ ] Step 4 phase 2: Alpenglow finalization certificates verified on chain (`Certified`), once
       Solana commits to its validator set on chain
-- [ ] Step 5: monitoring (source age, attestations, alarms; Prometheus metrics, health CLI, Grafana)
+- [x] Step 5: monitoring: `qv_*` Prometheus metrics from the node (source age, attestations,
+      alarms), `qv-node checkpoints health` with exit codes, Docker Prometheus + Grafana + alert rules;
       design: [`docs/design/M3-monitoring.md`](design/M3-monitoring.md)
+- [ ] Step 5 live: stop a relayer, see the alert fire; restart it, see it clear
 
 ## M4 — Key bindings
 

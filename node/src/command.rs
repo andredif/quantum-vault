@@ -58,6 +58,7 @@ pub fn run() -> sc_cli::Result<()> {
 		Some(Subcommand::P2pPeerId(cmd)) => cmd.run(),
 		Some(Subcommand::BtcRelay(cmd)) => cmd.run(),
 		Some(Subcommand::EthRelay(cmd)) => cmd.run(),
+		Some(Subcommand::Checkpoints(cmd)) => cmd.run(),
 		Some(Subcommand::Attestation(cmd)) => cmd.run(),
 		Some(Subcommand::CheckBlock(cmd)) => {
 			let runner = cli.create_runner(cmd)?;

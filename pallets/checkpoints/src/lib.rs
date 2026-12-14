@@ -36,6 +36,7 @@ extern crate alloc;
 pub mod attestation;
 pub mod eth;
 pub mod eth_mainnet;
+pub mod monitor;
 pub mod sol;
 pub mod btc;
 pub mod mainnet;
@@ -188,6 +189,8 @@ sp_api::decl_runtime_apis! {
 		fn sol_state() -> Option<sol::SolState>;
 		fn sol_checkpoint(slot: u64) -> Option<sol::SolCheckpoint>;
 		fn sol_mmr_root() -> (H256, u64);
+		/// One snapshot of every source for monitoring (M3 step 5).
+		fn monitoring() -> monitor::Monitoring;
 	}
 }
 
@@ -1502,6 +1505,83 @@ pub mod pallet {
 				halted: SolHalted::<T>::get(),
 				open,
 			})
+		}
+
+		// ----- Monitoring (M3 step 5) -----
+
+		fn monitor_source(source: u8, height: Option<u64>, source_time: i64, recorded_ms: u64, total: u64, halted: bool) -> monitor::SourceMonitor {
+			let due = Self::recent_due(source, monitor::DUE_REPORTED)
+				.into_iter()
+				.map(|h| (h, Attestations::<T>::get(source, h).len() as u16))
+				.collect();
+			monitor::SourceMonitor {
+				height,
+				source_time,
+				recorded_ms,
+				total,
+				interval: Self::interval(source),
+				due,
+				halted,
+			}
+		}
+
+		pub fn monitoring() -> monitor::Monitoring {
+			let (set_id, members) = AttestationSetInfo::<T>::get();
+			let mut m = monitor::Monitoring {
+				now_ms: T::UnixTime::now().as_millis() as u64,
+				set_id,
+				members,
+				threshold: attestation::threshold(members as usize) as u16,
+				btc_best: BestTip::<T>::get().map(|t| t.height),
+				..Default::default()
+			};
+			// Bitcoin: the settled tip, its header time (still in the header window).
+			let settled = SettledTip::<T>::get();
+			let btc_time = settled.as_ref().and_then(|t| Headers::<T>::get(t.hash)).map(|h| h.header.time as i64);
+			let btc_cp = settled.as_ref().and_then(|t| Checkpoints::<T>::get(t.height));
+			m.btc = Self::monitor_source(
+				attestation::SOURCE_BITCOIN,
+				settled.map(|t| t.height as u64),
+				btc_time.unwrap_or(0),
+				btc_cp.as_ref().map_or(0, |c| c.observed_at_ms),
+				btc_cp.map_or(0, |c| c.mmr_size),
+				Halted::<T>::get(),
+			);
+			// Ethereum.
+			let eth = EthFinalized::<T>::get().and_then(|f| EthCheckpoints::<T>::get(f.slot));
+			m.eth = Self::monitor_source(
+				attestation::SOURCE_ETHEREUM,
+				eth.as_ref().map(|c| c.finalized.slot),
+				eth.as_ref().map_or(0, |c| c.finalized.timestamp as i64),
+				eth.as_ref().map_or(0, |c| c.observed_at_ms),
+				EthMmrSize::<T>::get(),
+				EthHalted::<T>::get(),
+			);
+			if let (Some(c), Some(net)) = (&eth, EthNetwork::<T>::get()) {
+				let period = eth::period(c.finalized.slot);
+				m.eth_period = Some(period);
+				m.eth_next_committee_known = EthNextCommittee::<T>::exists();
+				let start = net.genesis_time + period * eth::SLOTS_PER_PERIOD * eth::SECONDS_PER_SLOT;
+				m.eth_period_elapsed_secs = Some((m.now_ms / 1000).saturating_sub(start));
+			}
+			// Solana.
+			let sol = Self::sol_state();
+			let latest = sol.as_ref().and_then(|s| s.latest.clone());
+			m.sol = Self::monitor_source(
+				attestation::SOURCE_SOLANA,
+				latest.as_ref().map(|c| c.slot),
+				latest.as_ref().map_or(0, |c| c.block_time),
+				latest.as_ref().map_or(0, |c| c.observed_at_ms),
+				SolMmrSize::<T>::get(),
+				SolHalted::<T>::get(),
+			);
+			if let Some(s) = sol {
+				m.sol_grid_interval = s.grid.interval;
+				m.sol_next_target = s.next_target;
+				m.sol_open_targets = s.open.len() as u16;
+				m.sol_conflicting_targets = s.open.iter().filter(|(_, v)| v.len() > 1).count() as u16;
+			}
+			m
 		}
 
 		pub fn sol_mmr_root() -> (H256, u64) {

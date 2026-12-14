@@ -108,6 +108,9 @@ pallets/checkpoints/fixtures/eth/  real mainnet light-client data (scripts/fetch
 node/src/eth_relay.rs            `qv-node eth-relay`: beacon light-client API -> submit_eth_update
 pallets/checkpoints/src/sol.rs   Solana phase 1: observation, grid, checkpoint types
 node/src/sol_rpc.rs              Solana RPC providers + agreement (`--solana-rpc`, used by the attestation worker)
+pallets/checkpoints/src/monitor.rs  monitoring snapshot (runtime API `monitoring`) + health rules
+node/src/monitoring.rs           `qv_*` Prometheus metrics task + `qv-node checkpoints health`
+docker/monitoring/               Prometheus config, alert rules, Grafana provisioning + dashboard
 runtime/src/dev_attestation_keys.rs  precomputed dev dual keys (checked by runtime/tests/checkpoints.rs)
 crates/pq-substrate/src/keystore.rs    QvKeystore (LocalKeystore wrapper for ML-DSA keys)
 runtime/src/lib.rs               Signature = QvSignature

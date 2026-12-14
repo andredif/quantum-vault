@@ -1,6 +1,8 @@
 # M3 step 5 — Monitoring of the checkpoints
 
-Status: **proposal** (awaiting approval before any code)
+Status: **implemented** (approved 2026-12-14, with two changes: metrics refresh
+every 5 finalized blocks, and no monitoring task with `--no-prometheus`; §7 has
+the implementation notes). Live test pending.
 Covers: the Bitcoin, Ethereum and Solana sources and their attestations
 (`M3-checkpoints.md`, `M3-ethereum.md`, `M3-solana.md`, `M3-attestations.md`).
 
@@ -83,3 +85,29 @@ block on the node itself, nothing on chain.
 | thresholds | **§3 defaults, overridable by flags** | — |
 | CLI health check with exit codes | **yes** | metrics only |
 | Docker Prometheus + Grafana + alert rules | **yes, optional profile; notifications left to the operator** | metrics endpoint only |
+
+## 7. Implementation notes
+
+* **Runtime API `monitoring()`** returns one SCALE snapshot (`pallet_checkpoints::monitor::Monitoring`):
+  per source the latest checkpoint, its source timestamp, when it was recorded,
+  MMR size, attestation interval, the 4 latest due checkpoints with their signer
+  counts, halted; plus the Bitcoin best tip, the Ethereum period / next committee /
+  time into the period, the Solana grid and open/conflicting targets. Both the node
+  task and the CLI use it, so they always agree.
+* **Health rules** live in `monitor::evaluate` (pallet crate, `std`): the newest
+  due checkpoint is exempt from the attestation check (the set needs a block or
+  two to sign); Solana age is measured from when Quantum Vault recorded the
+  checkpoint, in grid intervals of 0.4 s slots; a current Solana conflict is an
+  open target with more than one observation.
+* **Node task** (`node/src/monitoring.rs`): every 5 finalized blocks, one runtime
+  call, one attestation-set read, and the `System::Events` of the blocks since the
+  previous refresh (counted into `qv_events_total{event}`). `qv_health{source,check}`
+  exposes each finding as 0/1/2, so alert rules need no duplicated thresholds.
+* **CLI**: `qv-node checkpoints health [--json] [--summary] [--btc-age-warn …]`, exit
+  code = worst level. `testnet.sh status` ends with the summary; `testnet.sh health`
+  runs the full report.
+* **Docker** (`docker/monitoring/`): Prometheus 3.1 (15 days retention, alert rules
+  `alerts.yml`: any warning for 5 min, any critical for 2 min, Solana conflicts and
+  skips, deep Bitcoin reorg, a key holder not attesting, node down) and Grafana 11.4
+  (anonymous viewer, dashboard "Quantum Vault — checkpoints" as home). Every
+  validator now exposes Prometheus on the internal network.

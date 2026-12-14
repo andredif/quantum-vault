@@ -269,6 +269,15 @@ pub fn new_full<
 		tracing_execute_block: None,
 	})?;
 
+	if let Some(registry) = prometheus_registry.clone() {
+		// Checkpoint metrics (M3 step 5); not spawned with --no-prometheus.
+		task_manager.spawn_handle().spawn(
+			"checkpoint-monitoring",
+			None,
+			crate::monitoring::run(client.clone(), qv_keystore.clone(), registry),
+		);
+	}
+
 	if role.is_authority() {
 		// Dual-signature checkpoint attestations (ML-DSA-87 + SLH-DSA), M3 step 2.
 		task_manager.spawn_handle().spawn(

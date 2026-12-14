@@ -4,11 +4,13 @@
 #   scripts/testnet.sh build     cargo build --release -p qv-node + docker image
 #   scripts/testnet.sh up        start the four validators
 #   scripts/testnet.sh status    best / finalised block and peers per node, Bitcoin
-#                                checkpoints and their attestations
+#                                Ethereum and Solana checkpoints, attestations, health summary
 #   scripts/testnet.sh wait N    wait until every running node has finalised block N
 #   scripts/testnet.sh fault     fault-tolerance test (1 of 4 down, then 2 of 4 down)
 #   scripts/testnet.sh relay     start the relayers: Bitcoin headers (mempool.space -> alice) and
 #                                Ethereum finality (beacon light-client API -> alice)
+#   scripts/testnet.sh monitoring  start Prometheus + Grafana (http://127.0.0.1:3000, checkpoint dashboard)
+#   scripts/testnet.sh health    checkpoint health of every source (exit code 0 ok, 1 warning, 2 critical)
 #   scripts/testnet.sh logs [n]  follow the logs (all nodes, or one: alice|bob|charlie|dave|relayer|eth-relayer)
 #   scripts/testnet.sh down [-v] stop the testnet (-v also deletes the chain data)
 set -euo pipefail
@@ -140,6 +142,7 @@ cmd_status() {
     fi
     if [ -x target/release/qv-node ]; then
       target/release/qv-node attestation status --node "http://127.0.0.1:${PORT[alice]}" --last 3 2>/dev/null || true
+      target/release/qv-node checkpoints health --node "http://127.0.0.1:${PORT[alice]}" --summary 2>/dev/null || true
     fi
   fi
 }
@@ -210,9 +213,12 @@ case "${1:-}" in
   status) cmd_status ;;
   wait) cmd_wait "${2:?block number}" "${3:-180}" ;;
   fault) cmd_fault ;;
+  monitoring) "${COMPOSE[@]}" --profile monitoring up -d prometheus grafana
+         echo "monitoring: Grafana http://127.0.0.1:3000 (dashboard 'Quantum Vault — checkpoints'), Prometheus http://127.0.0.1:9090/alerts" ;;
+  health) target/release/qv-node checkpoints health --node "http://127.0.0.1:${PORT[alice]}" ;;
   relay) "${COMPOSE[@]}" --profile relay up -d relayer eth-relayer
          echo "testnet: relayers started; 'scripts/testnet.sh logs relayer eth-relayer' to follow them" ;;
   logs) shift; "${COMPOSE[@]}" --profile relay logs -f --tail=50 "$@" ;;
-  down) shift; "${COMPOSE[@]}" --profile relay down "$@" ;;
-  *) sed -n '2,11p' "$0"; exit 1 ;;
+  down) shift; "${COMPOSE[@]}" --profile relay --profile monitoring down "$@" ;;
+  *) sed -n '2,15p' "$0"; exit 1 ;;
 esac

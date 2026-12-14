@@ -80,6 +80,20 @@ endpoint and publicnode) and the chain records a target slot every 150 slots onc
 3 of 4 validators agree. `status` shows `solana observations (alice): …`. Public
 endpoints are rate limited; if the logs show `solana: …` errors, set your own.
 
+### Monitoring
+
+```bash
+scripts/testnet.sh monitoring   # Prometheus :9090 + Grafana :3000
+scripts/testnet.sh health       # one-shot report, exit code 0 ok / 1 warning / 2 critical
+```
+
+Grafana opens on the "Quantum Vault — checkpoints" dashboard: per source the
+latest checkpoint, how old its source block is, the signers of the latest due
+checkpoint and the health level; alarm events per hour. Prometheus evaluates
+`docker/monitoring/alerts.yml` (http://127.0.0.1:9090/alerts); to be notified,
+add an Alertmanager of your own. Try it: `docker stop qv-eth-relayer`, and after
+~30 minutes the Ethereum source-age warning fires.
+
 Each validator then attests the settled checkpoints with its dual key (ML-DSA-87 +
 SLH-DSA). `scripts/testnet.sh status` shows the last three, e.g.
 `bitcoin #979984: 4/4 attested`. To export one and check it offline:

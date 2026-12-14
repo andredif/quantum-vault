@@ -1,0 +1,46 @@
+# Alert rules for the checkpoint sources (docs/design/M3-monitoring.md §3).
+# They fire in Prometheus and Grafana; notifications need an Alertmanager
+# configured by the operator.
+groups:
+  - name: quantum-vault-checkpoints
+    rules:
+      # The node evaluates every check itself: qv_health is 0 ok, 1 warning, 2 critical.
+      - alert: CheckpointWarning
+        expr: max by (source, check) (qv_health) == 1
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.source }}: {{ $labels.check }} is degraded"
+      - alert: CheckpointCritical
+        expr: max by (source, check) (qv_health) == 2
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.source }}: {{ $labels.check }} is critical"
+      - alert: SolanaObservationsDisagree
+        expr: sum(increase(qv_events_total{event="SolanaConflict"}[1h])) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "Validators signed different Solana blocks for the same target (RPC providers disagree?)"
+      - alert: SolanaTargetsSkipped
+        expr: sum(increase(qv_events_total{event="SolanaTargetsSkipped"}[3h])) > 1
+        labels: {severity: warning}
+        annotations:
+          summary: "Solana targets passed without 2/3 agreement"
+      - alert: BitcoinDeepReorg
+        expr: sum(increase(qv_events_total{event="DeepReorgDetected"}[1h])) > 0
+        labels: {severity: critical}
+        annotations:
+          summary: "A Bitcoin fork deeper than the settlement depth: settlement halted until Root resumes it"
+      - alert: ValidatorNotAttesting
+        expr: qv_local_attester == 1 and on(instance) max by (instance) (qv_attestation_unattested_due) > 0
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.instance }} holds an attestation key but due checkpoints stay under 2/3"
+      - alert: QuantumVaultNodeDown
+        expr: up{job="quantum-vault"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.instance }} is not reachable"

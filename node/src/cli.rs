@@ -62,6 +62,9 @@ pub enum Subcommand {
 	/// Relay Ethereum finalized checkpoints (sync-committee light-client updates).
 	EthRelay(crate::eth_relay::EthRelayCmd),
 
+	/// Health of the checkpoint sources (Bitcoin, Ethereum, Solana) and their attestations.
+	Checkpoints(crate::monitoring::CheckpointsCmd),
+
 	/// Export a checkpoint attestation (`.qvatt`) from a node, or verify one offline.
 	Attestation(crate::attestation::AttestationCmd),
 

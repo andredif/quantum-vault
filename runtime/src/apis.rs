@@ -230,6 +230,9 @@ impl_runtime_apis! {
 		fn sol_mmr_root() -> (sp_core::H256, u64) {
 			pallet_checkpoints::Pallet::<Runtime>::sol_mmr_root()
 		}
+		fn monitoring() -> pallet_checkpoints::monitor::Monitoring {
+			pallet_checkpoints::Pallet::<Runtime>::monitoring()
+		}
 	}
 
 	impl frame_system_rpc_runtime_api::AccountNonceApi<Block, AccountId, Nonce> for Runtime {

@@ -23,6 +23,12 @@ Plan: [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Status
 
+**M3 step 5: monitoring** ✅ (implemented; live test pending)
+
+* `qv_*` Prometheus metrics from every node (how far behind each source is,
+  attestations, alarm events), `qv-node checkpoints health` (exit code 0/1/2),
+  and an optional Prometheus + Grafana stack with a dashboard and alert rules.
+
 **M3 step 4: Solana checkpoints, phase 1** ✅ (verified live: mainnet slots recorded and attested 4/4)
 
 * Validators observe finalized Solana blocks at grid slots from at least two
