@@ -73,7 +73,12 @@ pub async fn run_worker<P>(
 	let observe_solana = solana_rpc.len() >= crate::sol_rpc::MIN_PROVIDERS;
 	let genesis = client.info().genesis_hash;
 	let mut finality = client.finality_notification_stream();
+	// Attestations sent, by (source, height, member).
 	let mut submitted: BTreeSet<(u8, u64, u16)> = BTreeSet::new();
+	// Solana observations sent, by (target slot, member): a separate set, because a
+	// Solana checkpoint's slot is often its target slot, and sharing the key made
+	// the attestation of that checkpoint look already sent.
+	let mut observed: BTreeSet<(u64, u16)> = BTreeSet::new();
 	let mut last_solana = std::time::Instant::now() - std::time::Duration::from_secs(SOLANA_POLL_SECS);
 	while let Some(notification) = finality.next().await {
 		let at = notification.hash;
@@ -132,7 +137,7 @@ pub async fn run_worker<P>(
 					match rx.await {
 						Ok(Ok(Some((target, b)))) =>
 							for (index, member) in &mine {
-								if !submitted.insert((pallet_checkpoints::attestation::SOURCE_SOLANA, target, *index)) {
+								if !observed.insert((target, *index)) {
 									continue
 								}
 								let observation = pallet_checkpoints::sol::Observation {
@@ -174,6 +179,9 @@ pub async fn run_worker<P>(
 		}
 
 		// Forget old submissions (only recent heights can still be pending).
+		if observed.len() > 64 {
+			observed = observed.iter().rev().take(16).copied().collect();
+		}
 		if submitted.len() > 96 {
 			// Keep the 16 latest entries of each source.
 			let mut keep = BTreeSet::new();
