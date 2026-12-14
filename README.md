@@ -23,7 +23,7 @@ Plan: [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Status
 
-**M3 step 2: dual-signature checkpoint attestations** ✅ (implemented; live test pending)
+**M3 step 2: dual-signature checkpoint attestations** ✅ (verified live: checkpoints attested 4/4, `.qvatt` verified offline)
 
 * Validators sign each due checkpoint with ML-DSA-87 **and** SLH-DSA-SHAKE-128s
   (lattice + hash-based: one broken assumption is not enough to forge).

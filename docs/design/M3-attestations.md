@@ -1,7 +1,7 @@
 # M3 step 2 — Dual-signature checkpoint attestations
 
 Status: **implemented** (decisions of §8 approved 2026-12-13; see §10 for what
-changed during implementation). Live test on the Docker testnet pending.
+changed during implementation). Verified live on the Docker testnet (2026-12-14).
 Builds on: [`M3-checkpoints.md`](M3-checkpoints.md) (step 1, Bitcoin light client, done)
 
 ## 1. Why attestations
