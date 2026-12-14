@@ -127,7 +127,8 @@ Design: [`docs/design/M3-checkpoints.md`](design/M3-checkpoints.md)
       Ethereum
 - [ ] Step 4 phase 2: Alpenglow finalization certificates verified on chain (`Certified`), once
       Solana commits to its validator set on chain
-- [ ] Step 5: monitoring (checkpoint lag, depth)
+- [ ] Step 5: monitoring (source age, attestations, alarms; Prometheus metrics, health CLI, Grafana)
+      design: [`docs/design/M3-monitoring.md`](design/M3-monitoring.md)
 
 ## M4 — Key bindings
 
