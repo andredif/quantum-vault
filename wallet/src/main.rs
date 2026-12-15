@@ -261,19 +261,31 @@ fn request_json(b: &Binding) -> Value {
 /// Parse a classical signature as wallets print it.
 fn parse_external(address: &Address, s: &str) -> Result<ClassicalSignature, String> {
 	use base64::Engine;
-	let s = s.trim();
+	// Tolerate what consoles print around a value: quotes, spaces, a trailing ';'.
+	let s = s.trim().trim_end_matches(';').trim().trim_matches(|c| c == '"' || c == '\'' || c == '`').trim();
+	let hex_of = |s: &str, bytes: usize| -> Result<Vec<u8>, String> {
+		let h = s.strip_prefix("0x").unwrap_or(s);
+		if h.len() != bytes * 2 {
+			return Err(format!(
+				"expected {} hex characters after 0x, got {} (pasted twice, or another value?)",
+				bytes * 2,
+				h.len()
+			))
+		}
+		hex::decode(h).map_err(|e| e.to_string())
+	};
 	match address {
 		Address::BtcP2wpkh(_) | Address::BtcP2pkh(_) => {
 			let b = base64::engine::general_purpose::STANDARD.decode(s).map_err(|e| format!("base64: {e}"))?;
 			Ok(ClassicalSignature::Bip137(b.try_into().map_err(|_| "BIP-137 signatures are 65 bytes")?))
 		},
 		Address::Eth(_) => {
-			let b = hex::decode(s.trim_start_matches("0x")).map_err(|e| e.to_string())?;
+			let b = hex_of(s, 65)?;
 			Ok(ClassicalSignature::Eip191(b.try_into().map_err(|_| "EIP-191 signatures are 65 bytes")?))
 		},
 		Address::Sol(_) => {
 			let b = if s.starts_with("0x") {
-				hex::decode(&s[2..]).map_err(|e| e.to_string())?
+				hex_of(s, 64)?
 			} else {
 				bs58::decode(s).into_vec().map_err(|e| e.to_string())?
 			};
@@ -536,5 +548,9 @@ mod tests {
 		let s58 = bs58::encode([5u8; 64]).into_string();
 		assert!(matches!(parse_external(&sol, &s58), Ok(ClassicalSignature::Ed25519(_))));
 		assert!(parse_external(&eth, "0x1234").is_err());
+		// As a browser console prints it, with quotes; and pasted twice.
+		let sig = format!("0x{}", "ab".repeat(65));
+		assert!(matches!(parse_external(&eth, &format!("'{sig}'")), Ok(ClassicalSignature::Eip191(_))));
+		assert!(parse_external(&eth, &format!("{sig}{sig}")).unwrap_err().contains("pasted twice"));
 	}
 }
