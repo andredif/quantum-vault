@@ -23,7 +23,7 @@ Plan: [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Status
 
-**M3 step 5: monitoring** ✅ (implemented; live test pending)
+**M3 step 5: monitoring** ✅ (verified live: healthy testnet OK, stopped relayer raises the alarm)
 
 * `qv_*` Prometheus metrics from every node (how far behind each source is,
   attestations, alarm events), `qv-node checkpoints health` (exit code 0/1/2),

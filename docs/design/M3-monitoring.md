@@ -2,7 +2,7 @@
 
 Status: **implemented** (approved 2026-12-14, with two changes: metrics refresh
 every 5 finalized blocks, and no monitoring task with `--no-prometheus`; §7 has
-the implementation notes). Live test pending.
+the implementation notes). Verified live on the Docker testnet (2026-12-15).
 Covers: the Bitcoin, Ethereum and Solana sources and their attestations
 (`M3-checkpoints.md`, `M3-ethereum.md`, `M3-solana.md`, `M3-attestations.md`).
 

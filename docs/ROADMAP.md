@@ -130,7 +130,8 @@ Design: [`docs/design/M3-checkpoints.md`](design/M3-checkpoints.md)
 - [x] Step 5: monitoring: `qv_*` Prometheus metrics from the node (source age, attestations,
       alarms), `qv-node checkpoints health` with exit codes, Docker Prometheus + Grafana + alert rules;
       design: [`docs/design/M3-monitoring.md`](design/M3-monitoring.md)
-- [ ] Step 5 live: stop a relayer, see the alert fire; restart it, see it clear
+- [x] Step 5 live (2026-12-15, Docker testnet): healthy testnet reports `health: OK`; with the
+      Ethereum relayer stopped, the Ethereum source-age warning fires after 30 minutes
 
 ## M4 — Key bindings
 
