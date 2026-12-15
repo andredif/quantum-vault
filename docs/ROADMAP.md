@@ -147,7 +147,9 @@ Design: [`docs/design/M4-key-bindings.md`](design/M4-key-bindings.md)
       external/hardware wallet), rotate, revoke
 - [x] Step 1 live (2026-12-15, Docker testnet): online `bind` of an Ethereum address, recorded at
       block #42, anchored to bitcoin #980,288, ethereum #15,877,184, solana #481,870,350
-- [ ] Step 1 live, remaining flows: dispute, rotate/revoke, air-gapped, `--external` signature
+- [x] Step 1 live, more flows (2026-12-15): dispute, rotation, revocation (wrong key refused on
+      chain), air-gapped prepare/sign/submit of a P2WPKH address (block #169)
+- [ ] Step 1 live: `sign --external` with a signature from another wallet (MetaMask/Electrum/Phantom)
 - [ ] Proof bundle export and offline verification (`.qvbind`: binding + inclusion proof +
       GRANDPA justification + checkpoint attestations)
 - [ ] BIP-322 / Taproot addresses
