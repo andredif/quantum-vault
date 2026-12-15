@@ -145,7 +145,9 @@ Design: [`docs/design/M4-key-bindings.md`](design/M4-key-bindings.md)
 - [x] Conflict recording and dispute rules; rotation/revocation by the PQ key; cutoff policy
 - [x] `qv-wallet` command line: import seed, generate/import PQ key, bind (online, offline,
       external/hardware wallet), rotate, revoke
-- [ ] Step 1 live: bind real addresses on the Docker testnet (online, offline, external)
+- [x] Step 1 live (2026-12-15, Docker testnet): online `bind` of an Ethereum address, recorded at
+      block #42, anchored to bitcoin #980,288, ethereum #15,877,184, solana #481,870,350
+- [ ] Step 1 live, remaining flows: dispute, rotate/revoke, air-gapped, `--external` signature
 - [ ] Proof bundle export and offline verification (`.qvbind`: binding + inclusion proof +
       GRANDPA justification + checkpoint attestations)
 - [ ] BIP-322 / Taproot addresses
