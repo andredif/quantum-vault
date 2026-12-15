@@ -111,6 +111,9 @@ node/src/sol_rpc.rs              Solana RPC providers + agreement (`--solana-rpc
 pallets/checkpoints/src/monitor.rs  monitoring snapshot (runtime API `monitoring`) + health rules
 node/src/monitoring.rs           `qv_*` Prometheus metrics task + `qv-node checkpoints health`
 docker/monitoring/               Prometheus config, alert rules, Grafana provisioning + dashboard
+pallets/key-binding/             M4 key bindings (binding.rs: text, encodings, signature checks; no_std)
+crates/wallet-core/              qv-wallet-core: BIP-39/32, SLIP-10, message signing, independent PQ key
+wallet/                          qv-wallet binary (bind, prepare/sign/submit, rotate, revoke, show)
 runtime/src/dev_attestation_keys.rs  precomputed dev dual keys (checked by runtime/tests/checkpoints.rs)
 crates/pq-substrate/src/keystore.rs    QvKeystore (LocalKeystore wrapper for ML-DSA keys)
 runtime/src/lib.rs               Signature = QvSignature

@@ -1,0 +1,54 @@
+[package]
+name = "pallet-key-binding"
+version = "0.1.0"
+description = "Quantum Vault key bindings (M4): a Bitcoin, Ethereum or Solana address and a post-quantum key, jointly signed and anchored to the checkpoints"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+codec = { features = ["derive"], workspace = true }
+scale-info = { features = ["derive"], workspace = true }
+frame-support = { workspace = true }
+frame-system = { workspace = true }
+sp-api = { workspace = true }
+sp-core = { workspace = true }
+sp-io = { workspace = true }
+sp-runtime = { workspace = true }
+qv-pq-substrate = { workspace = true }
+bs58 = { version = "0.5", default-features = false, features = ["alloc"] }
+ripemd = { version = "0.1", default-features = false }
+
+[dev-dependencies]
+qv-wallet-core = { path = "../../crates/wallet-core" }
+
+[features]
+default = ["std"]
+std = [
+	"codec/std",
+	"scale-info/std",
+	"frame-support/std",
+	"frame-system/std",
+	"sp-api/std",
+	"sp-core/std",
+	"sp-io/std",
+	"sp-runtime/std",
+	"qv-pq-substrate/std",
+	"bs58/std",
+	"ripemd/std",
+]
+runtime-benchmarks = [
+	"frame-support/runtime-benchmarks",
+	"frame-system/runtime-benchmarks",
+	"sp-runtime/runtime-benchmarks",
+]
+try-runtime = [
+	"frame-support/try-runtime",
+	"frame-system/try-runtime",
+	"sp-runtime/try-runtime",
+]

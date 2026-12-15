@@ -220,3 +220,32 @@ impl pallet_checkpoints::Config for Runtime {
 	type WeightInfo = pallet_checkpoints::weights::SubstrateWeight<Runtime>;
 }
 
+/// Key bindings are anchored to the checkpoints of `pallet-checkpoints`.
+pub struct CheckpointAnchors;
+
+impl pallet_key_binding::AnchorProvider for CheckpointAnchors {
+	fn mmr_root(source: u8, height: u64) -> Option<sp_core::H256> {
+		match source {
+			1 => pallet_checkpoints::Checkpoints::<Runtime>::get(u32::try_from(height).ok()?).map(|c| c.mmr_root),
+			2 => pallet_checkpoints::EthCheckpoints::<Runtime>::get(height).map(|c| c.mmr_root),
+			3 => pallet_checkpoints::SolCheckpoints::<Runtime>::get(height).map(|c| c.mmr_root),
+			_ => None,
+		}
+	}
+	fn latest(source: u8) -> Option<(u64, sp_core::H256)> {
+		let height = match source {
+			1 => pallet_checkpoints::SettledTip::<Runtime>::get()?.height as u64,
+			2 => pallet_checkpoints::EthFinalized::<Runtime>::get()?.slot,
+			3 => pallet_checkpoints::Pallet::<Runtime>::sol_state()?.latest?.slot,
+			_ => return None,
+		};
+		Some((height, Self::mmr_root(source, height)?))
+	}
+}
+
+impl pallet_key_binding::Config for Runtime {
+	type Anchors = CheckpointAnchors;
+	type UnixTime = pallet_timestamp::Pallet<Runtime>;
+	type WeightInfo = pallet_key_binding::weights::SubstrateWeight<Runtime>;
+}
+

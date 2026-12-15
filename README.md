@@ -23,6 +23,18 @@ Plan: [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Status
 
+**M4 step 1: key bindings and the `qv-wallet` command line** ✅ (implemented; live test pending)
+
+* Bind a Bitcoin (`bc1q…`, `1…`), Ethereum or Solana address to an
+  **independent post-quantum key** (its own 24-word mnemonic): the address's key
+  signs a readable statement in its chain's standard message format, the
+  ML-DSA-87 + SLH-DSA key signs it too, and the binding is anchored to the latest
+  Bitcoin, Ethereum and Solana checkpoints. Conflicts are kept as disputes;
+  rotation and revocation need only the post-quantum key; Root sets a per-chain
+  quantum cutoff.
+* `qv-wallet`: imports a wallet's BIP-39 seed (never stored), works online,
+  air-gapped (`prepare` / `sign` / `submit`) or with a hardware wallet's signature.
+
 **M3 step 5: monitoring** ✅ (verified live: healthy testnet OK, stopped relayer raises the alarm)
 
 * `qv_*` Prometheus metrics from every node (how far behind each source is,
@@ -160,6 +172,9 @@ runtime/               FRAME runtime with PQ transaction signatures (M1)
 node/                  node binary, pq-account / pq-transfer commands (M1)
 docker/                four-validator Docker testnet (see docker/README.md)
 pallets/checkpoints/   Bitcoin and Ethereum light clients, MMRs, dual-signature attestations (M3)
+pallets/key-binding/   key bindings: address ↔ post-quantum key, disputes, rotation, cutoff (M4)
+crates/wallet-core/    seed import (BIP-39/32, SLIP-10), message signing, post-quantum key (M4)
+wallet/                qv-wallet command line (M4)
 scripts/               pq-transfer.sh, benchmark-overhead.sh, check-vendor.sh, testnet.sh
 vendor/                patched upstream crates (sp-consensus-grandpa, snow, litep2p, sc-network) + patches
 docs/                  architecture, roadmap, dev-chain guide

@@ -1100,6 +1100,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4559bb9225f8401dcea601cf8dc9ed81ea0dadd9cf7755fdefdd93ef7961e19e"
 dependencies = [
  "bitcoin_hashes",
+ "serde",
  "unicode-normalization",
  "zeroize",
 ]
@@ -5408,6 +5409,7 @@ dependencies = [
  "once_cell",
  "serdect",
  "sha2 0.10.9",
+ "signature 2.2.0",
 ]
 
 [[package]]
@@ -7287,6 +7289,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "pallet-key-binding"
+version = "0.1.0"
+dependencies = [
+ "bs58",
+ "frame-support",
+ "frame-system",
+ "parity-scale-codec",
+ "qv-pq-substrate",
+ "qv-wallet-core",
+ "ripemd",
+ "scale-info",
+ "sp-api",
+ "sp-core",
+ "sp-io",
+ "sp-runtime",
+]
+
+[[package]]
 name = "pallet-message-queue"
 version = "54.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8904,12 +8924,14 @@ dependencies = [
  "pallet-balances",
  "pallet-checkpoints",
  "pallet-grandpa",
+ "pallet-key-binding",
  "pallet-sudo",
  "pallet-timestamp",
  "pallet-transaction-payment",
  "pallet-transaction-payment-rpc-runtime-api",
  "parity-scale-codec",
  "qv-pq-substrate",
+ "qv-wallet-core",
  "scale-info",
  "serde_json",
  "sp-api",
@@ -8929,6 +8951,49 @@ dependencies = [
  "sp-version",
  "sp-weights",
  "substrate-wasm-builder",
+]
+
+[[package]]
+name = "qv-wallet"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "bs58",
+ "clap",
+ "frame-metadata-hash-extension",
+ "frame-system",
+ "hex",
+ "pallet-key-binding",
+ "pallet-transaction-payment",
+ "parity-scale-codec",
+ "qv-pq-substrate",
+ "qv-runtime",
+ "qv-wallet-core",
+ "rpassword",
+ "serde_json",
+ "sp-core",
+ "sp-runtime",
+ "ureq",
+ "zeroize",
+]
+
+[[package]]
+name = "qv-wallet-core"
+version = "0.1.0"
+dependencies = [
+ "bip39 3.0.0",
+ "bs58",
+ "ed25519-dalek",
+ "getrandom 0.2.17",
+ "hex",
+ "hmac 0.12.1",
+ "k256",
+ "pallet-key-binding",
+ "qv-pq-crypto",
+ "sha2 0.10.9",
+ "sp-core",
+ "sp-io",
+ "zeroize",
 ]
 
 [[package]]

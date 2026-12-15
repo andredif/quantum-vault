@@ -140,3 +140,22 @@ local testnet.
 - `docker/Dockerfile.dockerignore`: only `target/release/qv-node` enters the build context.
 - `docker/docker-compose.yml`: the four validators, one volume each.
 - `scripts/testnet.sh`: build / up / status / fault / relay / logs / down.
+
+### Key bindings (M4)
+
+`scripts/testnet.sh build` also builds `target/release/qv-wallet`. On the testnet,
+fees are paid by a dev account (`--payer //Bob`):
+
+```bash
+W=target/release/qv-wallet
+$W pq-new                                   # NEW post-quantum mnemonic: write it down
+$W addresses --chain btc                    # asks for your wallet's mnemonic
+$W bind --chain btc --index 0 --payer //Bob # asks for both mnemonics, binds, shows it
+$W show --address bc1q…
+```
+
+Air-gapped: `pq-show --export pq.pub` (offline) → `prepare --address … --pq-public
+pq.pub --out req.json` (online) → `sign --request req.json --chain … --out
+signed.json` (offline; `--external` to paste a signature made by a hardware or
+other wallet) → `submit --signed signed.json --payer //Bob` (online). Then
+`rotate` / `revoke` with the post-quantum mnemonic only.

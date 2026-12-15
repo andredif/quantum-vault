@@ -213,4 +213,7 @@ mod runtime {
 	/// Checkpoints of source chains (M3): Bitcoin header light client + MMR.
 	#[runtime::pallet_index(7)]
 	pub type Checkpoints = pallet_checkpoints;
+
+	#[runtime::pallet_index(8)]
+	pub type KeyBinding = pallet_key_binding;
 }

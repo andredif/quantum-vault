@@ -137,14 +137,15 @@ Design: [`docs/design/M3-checkpoints.md`](design/M3-checkpoints.md)
 
 Design: [`docs/design/M4-key-bindings.md`](design/M4-key-bindings.md)
 
-- [ ] `qv-wallet-core`: BIP-39/BIP-32/SLIP-10 import of BTC/ETH/SOL seeds, address encodings,
-      standard message formats (BIP-137, EIP-191, Solana off-chain), post-quantum key derived
-      from the same seed
-- [ ] `pallet-key-binding`: secp256k1 (BTC/ETH) and Ed25519 (SOL) signatures + post-quantum
+- [x] `qv-wallet-core`: BIP-39/BIP-32/SLIP-10 import of BTC/ETH/SOL seeds, address encodings,
+      standard message formats (BIP-137, EIP-191, Solana `signMessage`), independent post-quantum
+      key with its own 24-word mnemonic
+- [x] `pallet-key-binding`: secp256k1 (BTC/ETH) and Ed25519 (SOL) signatures + post-quantum
       signature, anchors to the M3 checkpoints
-- [ ] Conflict recording and dispute rules; rotation/revocation by the PQ key; cutoff policy
-- [ ] `qv-wallet` command line: import seed, generate/import PQ key, bind (online, offline,
+- [x] Conflict recording and dispute rules; rotation/revocation by the PQ key; cutoff policy
+- [x] `qv-wallet` command line: import seed, generate/import PQ key, bind (online, offline,
       external/hardware wallet), rotate, revoke
+- [ ] Step 1 live: bind real addresses on the Docker testnet (online, offline, external)
 - [ ] Proof bundle export and offline verification (`.qvbind`: binding + inclusion proof +
       GRANDPA justification + checkpoint attestations)
 - [ ] BIP-322 / Taproot addresses

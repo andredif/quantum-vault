@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Quantum Vault four-validator Docker testnet. See docker/README.md.
 #
-#   scripts/testnet.sh build     cargo build --release -p qv-node + docker image
+#   scripts/testnet.sh build     cargo build --release -p qv-node -p qv-wallet + docker image
 #   scripts/testnet.sh up        start the four validators
 #   scripts/testnet.sh status    best / finalised block and peers per node, Bitcoin
 #                                Ethereum and Solana checkpoints, attestations, health summary
@@ -58,8 +58,8 @@ container_state() { # node
 }
 
 cmd_build() {
-  echo "testnet: building qv-node (release)…"
-  cargo build --release -p qv-node
+  echo "testnet: building qv-node and qv-wallet (release)…"
+  cargo build --release -p qv-node -p qv-wallet
   echo "testnet: building image $IMAGE…"
   docker build -f docker/Dockerfile -t "$IMAGE" .
 }

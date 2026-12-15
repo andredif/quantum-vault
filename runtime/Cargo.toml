@@ -57,6 +57,7 @@ pallet-transaction-payment-rpc-runtime-api = { workspace = true }
 # Quantum Vault
 qv-pq-substrate = { workspace = true }
 pallet-checkpoints = { workspace = true }
+pallet-key-binding = { workspace = true }
 # Used by the generated files in src/weights/ (`benchmark overhead`).
 sp-weights = { workspace = true }
 
@@ -69,6 +70,7 @@ frame-system-benchmarking = { optional = true, workspace = true }
 sp-io = { workspace = true, default-features = true }
 serde_json = { workspace = true, default-features = true }
 hex = "0.4"
+qv-wallet-core = { path = "../crates/wallet-core" }
 
 [build-dependencies]
 substrate-wasm-builder = { optional = true, workspace = true, default-features = true }
@@ -78,6 +80,7 @@ default = ["std"]
 std = [
 	"codec/std",
 	"pallet-checkpoints/std",
+	"pallet-key-binding/std",
 	"frame-benchmarking?/std",
 	"frame-executive/std",
 	"frame-metadata-hash-extension/std",
@@ -116,6 +119,7 @@ std = [
 runtime-benchmarks = [
 	"frame-benchmarking/runtime-benchmarks",
 	"pallet-checkpoints/runtime-benchmarks",
+	"pallet-key-binding/runtime-benchmarks",
 	"frame-support/runtime-benchmarks",
 	"frame-system-benchmarking/runtime-benchmarks",
 	"frame-system/runtime-benchmarks",
@@ -128,6 +132,7 @@ runtime-benchmarks = [
 ]
 try-runtime = [
 	"pallet-checkpoints/try-runtime",
+	"pallet-key-binding/try-runtime",
 	"frame-executive/try-runtime",
 	"frame-support/try-runtime",
 	"frame-system/try-runtime",

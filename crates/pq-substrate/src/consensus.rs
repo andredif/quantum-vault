@@ -320,6 +320,16 @@ pub mod attestation {
     /// Verify a dual attestation signature. Usable from the runtime: each half is
     /// checked natively through the `qv_crypto::verify` host function.
     pub fn verify(public: &[u8], message: &[u8], signature: &[u8]) -> bool {
+        verify_with_context(public, message, signature, CONTEXT)
+    }
+
+    /// [`verify`] under another FIPS 204/205 context string (e.g. key bindings, M4).
+    pub fn verify_with_context(
+        public: &[u8],
+        message: &[u8],
+        signature: &[u8],
+        context: &[u8],
+    ) -> bool {
         if public.len() != PUBLIC_LEN || signature.len() != SIGNATURE_LEN {
             return false;
         }
@@ -333,12 +343,12 @@ pub mod attestation {
         crate::host::qv_crypto::verify(
             &pk.lattice().to_bytes(),
             &bound,
-            CONTEXT,
+            context,
             &sig.lattice().to_bytes(),
         ) && crate::host::qv_crypto::verify(
             &pk.hash_based().to_bytes(),
             &bound,
-            CONTEXT,
+            context,
             &sig.hash_based().to_bytes(),
         )
     }

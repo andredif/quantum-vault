@@ -1,6 +1,8 @@
 # M4 — Key bindings and the Quantum Vault wallet
 
-Status: **proposal** (awaiting approval before any code)
+Status: **approved** (2026-12-15), with one change: the post-quantum key is an
+**independent random key with its own mnemonic** (§5). Implementation in two
+steps: step 1 wallet core + pallet + CLI; step 2 proof bundles (§6).
 Builds on: M3 (Bitcoin, Ethereum and Solana checkpoints with dual-signature
 attestations, live).
 
@@ -85,17 +87,17 @@ A dedicated wallet does both halves in one place:
    (BIP-84 `m/84'/0'/0'/0/i`, BIP-44 `m/44'/0'/…`, `m/44'/60'/0'/0/i`, Solana
    SLIP-10 `m/44'/501'/i'/0'`), or takes a signature from an external/hardware
    wallet instead of a seed;
-2. **generates or imports the post-quantum key**;
+2. **generates or imports the post-quantum key** (its own mnemonic, see below);
 3. creates both signatures, submits the binding, and exports the proof bundle (§6).
 
-**Post-quantum key from the same seed (proposed default).** The key is derived
-from the BIP-39 seed with a domain-separated KDF (`quantum-vault/v1/pq-binding/
-<chain>/<path>`), so **the mnemonic the user already backed up recovers the
-post-quantum key too**. A quantum attacker who recovers a classical private key
-from a public key cannot climb back to the seed (hardened BIP-32 derivation is
-HMAC-SHA512), so this key stays out of reach. It also prepares M5 (a STARK proof
-that one seed controls both). Alternative: an independent random key, with its
-own backup.
+**Post-quantum key: independent, with its own mnemonic (approved).** The wallet
+generates 256 bits of fresh randomness, shown as a **separate 24-word BIP-39
+mnemonic**; the dual ML-DSA-87 + SLH-DSA key is derived from it
+(`SecretRoot::from_mnemonic` → hard junction `quantum-vault/v1/binding-key`). The
+user backs it up separately from the wallet seed: a leak of the classical wallet's
+seed (or of a single derived private key) reveals nothing about the post-quantum
+key, and losing it never puts the classical funds at risk. The price is a second
+backup. (The alternative, deriving it from the same seed, was not chosen.)
 
 **Seed handling.** Read from the terminal or stdin only (never a command-line
 argument), never written to disk, zeroized after use; an **offline mode** builds
@@ -135,10 +137,45 @@ and attestation sets.
 
 | | proposal | alternative |
 |---|---|---|
-| post-quantum key | **derived from the same BIP-39 seed** (one backup) | independent random key, separate backup |
+| post-quantum key | ~~derived from the same BIP-39 seed~~ | **independent random key, own 24-word mnemonic (approved)** |
 | post-quantum signature of the binding | **dual ML-DSA-87 + SLH-DSA** (as attestations: a binding must last decades; 12.5 KB, paid once) | ML-DSA-65 alone (3.3 KB) |
 | classical message formats | **chain standards (BIP-137, EIP-191, Solana off-chain)**, hardware-wallet compatible | a Quantum Vault-specific format (seed-only) |
 | conflicts | **record all, address `Disputed`, earliest before cutoff has priority** | first binding wins, later ones refused |
 | cutoff | **per chain, set by Root** | none in M4 |
 | fees | **ordinary fee-paying extrinsic** | feeless with an authorization check |
 | wallet | **CLI in M4, desktop/extension later on the same core** | GUI from the start |
+
+## 9. Implementation notes (step 1)
+
+* **Crates.** `crates/wallet-core` (`qv-wallet-core`: BIP-39, BIP-32, SLIP-10,
+  address encodings, message signing, the independent post-quantum key),
+  `pallets/key-binding` (`pallet-key-binding`, runtime index 8), `wallet`
+  (`qv-wallet` binary). The binding text, address encodings (bech32, base58check,
+  EIP-55) and verification live in the pallet (`binding.rs`, `no_std`) and are
+  used as is by the wallet, so the wallet always signs exactly what the chain
+  checks.
+* **Message formats.** Bitcoin BIP-137 with the address's own header range
+  (P2PKH 27–34, P2WPKH 39–42, and 31–34 for P2WPKH as Electrum/Sparrow write it);
+  Ethereum EIP-191 (`v` 27/28 or 0/1); Solana Ed25519 over the UTF-8 text, as
+  Phantom/Solflare `signMessage` (the Ledger off-chain message format is a later
+  addition).
+* **Post-quantum key.** `PqWallet`: 24 words from 256 bits of OS randomness →
+  `SecretRoot::from_mnemonic` → hard junction `quantum-vault/v1/binding-key` →
+  dual ML-DSA-87 + SLH-DSA; FIPS context `quantum-vault/v1/key-binding`; message
+  domains `…/key-binding`, `…-rotate`, `…-revoke`.
+* **Anchors.** The wallet asks the node for `binding_template(address)`: genesis,
+  nonce and the latest checkpoint of each source; the pallet checks each anchor's
+  MMR root against `pallet-checkpoints` (runtime `CheckpointAnchors`).
+* **Not yet:** the "public key already exposed" flag (needs chain history the
+  runtime does not have; can be added from the proof bundle side), Taproot
+  (BIP-322), weights benchmarks, proof bundles (step 2).
+* **Sizes.** A binding extrinsic is ~20.6 KB (ML-DSA-65 transaction signature +
+  dual key 2,626 B + dual signature 12,485 B); paid once per address.
+
+Tests: wallet core against the standard vectors (BIP-84 `bc1qcr8te4…`, BIP-44
+`1LqBGSKu…`, Ethereum `0x9858EfFD…`, Solana `HAgk14Jp…` for the BIP test mnemonic;
+BIP-32 and SLIP-10 test vector 1; web3.js's EIP-191 example), pallet (every
+address kind; forged, mismatched, replayed, wrongly anchored bindings refused;
+disputes kept; rotation and revocation by the post-quantum key only; cutoff;
+Electrum-style headers), runtime (a wallet-signed binding through `Executive`,
+fee paid).

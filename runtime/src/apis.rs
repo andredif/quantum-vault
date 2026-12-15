@@ -171,6 +171,24 @@ impl_runtime_apis! {
 		}
 	}
 
+	impl pallet_key_binding::KeyBindingApi<Block> for Runtime {
+		fn address_info(address: pallet_key_binding::Address) -> pallet_key_binding::AddressInfo {
+			pallet_key_binding::Addresses::<Runtime>::get(address)
+		}
+		fn bindings(address: pallet_key_binding::Address) -> Vec<pallet_key_binding::BindingRecord> {
+			pallet_key_binding::Pallet::<Runtime>::bindings(address)
+		}
+		fn binding_template(address: pallet_key_binding::Address) -> (sp_core::H256, u32, Vec<pallet_key_binding::Anchor>) {
+			pallet_key_binding::Pallet::<Runtime>::binding_template(address)
+		}
+		fn binding_text(binding: pallet_key_binding::Binding) -> Vec<u8> {
+			binding.text().into_bytes()
+		}
+		fn cutoff(chain: pallet_key_binding::Chain) -> Option<u32> {
+			pallet_key_binding::Cutoffs::<Runtime>::get(chain)
+		}
+	}
+
 	impl pallet_checkpoints::CheckpointsApi<Block> for Runtime {
 		fn best_tip() -> Option<pallet_checkpoints::Tip> {
 			pallet_checkpoints::BestTip::<Runtime>::get()

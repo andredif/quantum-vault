@@ -51,7 +51,7 @@ jobs:
       - name: Vendored crates are in use and unmodified beyond our patch
         run: cargo fetch && scripts/check-vendor.sh
       - name: Runtime end-to-end tests (native)
-        run: SKIP_WASM_BUILD=1 cargo test -p pallet-checkpoints -p qv-runtime -p qv-node
+        run: SKIP_WASM_BUILD=1 cargo test -p pallet-checkpoints -p pallet-key-binding -p qv-wallet-core -p qv-wallet -p qv-runtime -p qv-node
       - name: Post-quantum P2P handshake (two litep2p nodes)
         run: SKIP_WASM_BUILD=1 cargo test -p qv-p2p-tests
       - name: Node build with Wasm runtime
