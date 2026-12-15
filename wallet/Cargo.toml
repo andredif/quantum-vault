@@ -22,6 +22,7 @@ qv-runtime = { workspace = true, features = ["std"] }
 qv-pq-substrate = { workspace = true, default-features = true }
 codec = { workspace = true, default-features = true }
 sp-core = { workspace = true, default-features = true }
+sp-io = { workspace = true, default-features = true }
 sp-runtime = { workspace = true, default-features = true }
 frame-system = { workspace = true, default-features = true }
 frame-metadata-hash-extension = { workspace = true, default-features = true }

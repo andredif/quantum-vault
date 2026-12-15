@@ -2,7 +2,6 @@
 //! (ML-DSA-65) fee-paying extrinsics from a secret URI.
 
 use codec::{Decode, Encode};
-use pallet_key_binding::{binding::Address, AddressInfo};
 use qv_pq_substrate::{
 	dev,
 	qv_pq_crypto::{Keypair, SecretRoot, SigAlgorithm},
@@ -84,23 +83,81 @@ impl Node {
 		Ok(r.as_str().unwrap_or("").to_string())
 	}
 
-	/// Wait until the address's binding nonce reaches `nonce` (the extrinsic applied).
-	pub fn wait_nonce(&self, address: Address, nonce: u32) -> Result<(), String> {
+	fn block_number(header: &Value) -> Result<u64, String> {
+		let n = header["number"].as_str().ok_or("header without number")?;
+		u64::from_str_radix(n.trim_start_matches("0x"), 16).map_err(|e| e.to_string())
+	}
+
+	/// Wait until the extrinsic with `hash` is in a block, then report its outcome
+	/// from the block's events: `Ok` on success, the pallet error otherwise.
+	pub fn wait_included(&self, hash: &str) -> Result<u64, String> {
+		let want = hash.trim_start_matches("0x").to_ascii_lowercase();
 		let start = std::time::Instant::now();
+		let mut next = Self::block_number(&self.call("chain_getHeader", json!([]))?)?;
 		loop {
-			let info: AddressInfo = self.runtime_call("KeyBindingApi_address_info", address)?;
-			if info.nonce >= nonce {
-				return Ok(())
+			let best = Self::block_number(&self.call("chain_getHeader", json!([]))?)?;
+			while next <= best {
+				let block_hash = self.call("chain_getBlockHash", json!([next]))?;
+				let block = self.call("chain_getBlock", json!([block_hash]))?;
+				let xts = block["block"]["extrinsics"].as_array().cloned().unwrap_or_default();
+				for (i, x) in xts.iter().enumerate() {
+					let bytes = hex::decode(x.as_str().unwrap_or("").trim_start_matches("0x")).unwrap_or_default();
+					if hex::encode(sp_io::hashing::blake2_256(&bytes)) == want {
+						self.outcome(&block_hash, i as u32)?;
+						return Ok(next)
+					}
+				}
+				next += 1;
 			}
 			if start.elapsed() > Duration::from_secs(90) {
-				return Err("not applied within 90 s: check the node log (rejected? fee?)".into())
+				return Err("not in a block within 90 s: check the node log".into())
 			}
 			std::thread::sleep(Duration::from_secs(2));
 		}
 	}
+
+	/// Success or failure of extrinsic `index` of a block, from `System::Events`.
+	fn outcome(&self, block_hash: &Value, index: u32) -> Result<(), String> {
+		let key = [sp_io::hashing::twox_128(b"System"), sp_io::hashing::twox_128(b"Events")].concat();
+		let raw = self.call("state_getStorage", json!([format!("0x{}", hex::encode(key)), block_hash]))?;
+		let bytes = hex::decode(raw.as_str().unwrap_or("").trim_start_matches("0x")).map_err(|e| e.to_string())?;
+		let records = Vec::<frame_system::EventRecord<qv_runtime::RuntimeEvent, H256>>::decode(&mut &bytes[..])
+			.map_err(|e| format!("events: {e}"))?;
+		for r in records {
+			if r.phase != frame_system::Phase::ApplyExtrinsic(index) {
+				continue
+			}
+			match r.event {
+				qv_runtime::RuntimeEvent::System(frame_system::Event::ExtrinsicSuccess { .. }) => return Ok(()),
+				qv_runtime::RuntimeEvent::System(frame_system::Event::ExtrinsicFailed { dispatch_error, .. }) =>
+					return Err(format!("included but failed: {}", explain(&dispatch_error))),
+				_ => {},
+			}
+		}
+		Err("included, but its outcome is not in the block's events".into())
+	}
 }
 
 /// `//Alice`, `phrase//path`, or a mnemonic: the ML-DSA-65 account key.
+/// A dispatch error in words (key-binding errors by name).
+pub fn explain(e: &sp_runtime::DispatchError) -> String {
+	// KeyBinding is pallet index 8 in the runtime.
+	if let sp_runtime::DispatchError::Module(m) = e.clone().stripped() {
+		if m.index != 8 {
+			return format!("{e:?}")
+		}
+		if let Ok(err) = pallet_key_binding::Error::<qv_runtime::Runtime>::decode(&mut &m.error[..]) {
+			let hint = match err {
+				pallet_key_binding::Error::BadPqSignature => " (wrong post-quantum mnemonic for this binding?)",
+				pallet_key_binding::Error::BadNonce => " (another binding change got in first: retry)",
+				_ => "",
+			};
+			return format!("{err:?}{hint}")
+		}
+	}
+	format!("{e:?}")
+}
+
 pub fn keypair_from_suri(suri: &str) -> Result<Keypair, String> {
 	let suri = suri.trim();
 	let (phrase, path) = match suri.find("//") {
@@ -126,4 +183,17 @@ pub fn tx_extension(nonce: u32) -> TxExtension {
 		frame_metadata_hash_extension::CheckMetadataHash::<Runtime>::new(false),
 		frame_system::WeightReclaim::<Runtime>::new(),
 	)
+}
+
+#[cfg(test)]
+mod tests {
+	#[test]
+	fn failed_bindings_are_explained() {
+		use codec::Encode;
+		let err = pallet_key_binding::Error::<qv_runtime::Runtime>::BadPqSignature.encode();
+		let mut error = [0u8; 4];
+		error[..err.len()].copy_from_slice(&err);
+		let e = sp_runtime::DispatchError::Module(sp_runtime::ModuleError { index: 8, error, message: None });
+		assert_eq!(super::explain(&e), "BadPqSignature (wrong post-quantum mnemonic for this binding?)");
+	}
 }

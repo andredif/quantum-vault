@@ -318,9 +318,30 @@ fn sign_request(
 	Ok((classical, pq_sig))
 }
 
+/// Submit, wait for the block, and report the outcome.
 fn submit(node: &Node, payer: &str, call: qv_runtime::RuntimeCall) -> Result<(), String> {
 	let hash = node.submit_signed(payer, call)?;
 	eprintln!("submitted: {hash}; waiting for inclusion…");
+	let block = node.wait_included(&hash)?;
+	eprintln!("included in block #{block}: ok");
+	Ok(())
+}
+
+/// The record a post-quantum mnemonic must match (rotate, revoke): checked before
+/// anything is signed or paid.
+fn check_key(node: &Node, address: Address, index: u32, key: &PqWallet) -> Result<(), String> {
+	let records: Vec<BindingRecord> = node.runtime_call("KeyBindingApi_bindings", address)?;
+	let r = records.get(index as usize).ok_or(format!("{} has no binding #{index}", address.to_text()))?;
+	if r.status != Status::Active {
+		return Err(format!("binding #{index} is not active ({:?})", r.status))
+	}
+	if r.pq_key_id != key.key_id() {
+		return Err(format!(
+			"this mnemonic is key 0x{}, but binding #{index} is key 0x{}",
+			hex::encode(key.key_id()),
+			hex::encode(r.pq_key_id)
+		))
+	}
 	Ok(())
 }
 
@@ -409,7 +430,6 @@ fn run(cli: Cli) -> Result<(), String> {
 			eprintln!("signing with ML-DSA-87 + SLH-DSA (about a second)…");
 			let pq_sig = pq.sign(&b.pq_message())?;
 			submit(&node, &payer.payer, bind_call(b, classical, pq_sig)?)?;
-			node.wait_nonce(acc.address, 1)?;
 			show(&node, acc.address)
 		},
 		Cmd::Prepare { address, pq_public, online, out } => {
@@ -447,9 +467,8 @@ fn run(cli: Cli) -> Result<(), String> {
 			let c: ClassicalSignature = hex_field(&v, "classical_signature")?;
 			let q = hex::decode(v["pq_signature"].as_str().unwrap_or("").trim_start_matches("0x"))
 				.map_err(|e| e.to_string())?;
-			let (address, nonce) = (b.address, b.nonce);
+			let address = b.address;
 			submit(&node, &payer.payer, bind_call(b, c, q)?)?;
-			node.wait_nonce(address, nonce + 1)?;
 			show(&node, address)
 		},
 		Cmd::Rotate { address, binding: index, online, payer } => {
@@ -457,6 +476,7 @@ fn run(cli: Cli) -> Result<(), String> {
 			let address = parse_address(&address)?;
 			let info: AddressInfo = node.runtime_call("KeyBindingApi_address_info", address)?;
 			let old = secrets.pq("Current")?;
+			check_key(&node, address, index, &old)?;
 			let new = secrets.pq("New")?;
 			let records: Vec<BindingRecord> = node.runtime_call("KeyBindingApi_bindings", address)?;
 			if records.iter().any(|r| r.status == Status::Active && r.pq_key_id == new.key_id()) {
@@ -472,7 +492,6 @@ fn run(cli: Cli) -> Result<(), String> {
 				signature: sig.try_into().map_err(|_| "signature size")?,
 			});
 			submit(&node, &payer.payer, call)?;
-			node.wait_nonce(address, info.nonce + 1)?;
 			show(&node, address)
 		},
 		Cmd::Revoke { address, binding: index, online, payer } => {
@@ -480,6 +499,7 @@ fn run(cli: Cli) -> Result<(), String> {
 			let address = parse_address(&address)?;
 			let info: AddressInfo = node.runtime_call("KeyBindingApi_address_info", address)?;
 			let key = secrets.pq("Bound")?;
+			check_key(&node, address, index, &key)?;
 			let msg = binding::revoke_message(&node.genesis_hash()?, &address, index, info.nonce);
 			let call = qv_runtime::RuntimeCall::KeyBinding(pallet_key_binding::Call::revoke {
 				address,
@@ -487,7 +507,6 @@ fn run(cli: Cli) -> Result<(), String> {
 				signature: key.sign(&msg)?.try_into().map_err(|_| "signature size")?,
 			});
 			submit(&node, &payer.payer, call)?;
-			node.wait_nonce(address, info.nonce + 1)?;
 			show(&node, address)
 		},
 		Cmd::Show { address, online } => show(&Node::new(&online.node), parse_address(&address)?),

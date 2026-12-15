@@ -8972,6 +8972,7 @@ dependencies = [
  "rpassword",
  "serde_json",
  "sp-core",
+ "sp-io",
  "sp-runtime",
  "ureq",
  "zeroize",
