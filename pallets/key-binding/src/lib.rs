@@ -71,7 +71,9 @@ pub struct AddressInfo {
 	pub count: u32,
 	/// Nonce the next binding, rotation or revocation must carry.
 	pub nonce: u32,
-	/// A classical binding to a different key was made while one was active.
+	/// A classical binding to a different key was made while one was active. It
+	/// stays set (history): whether the address is disputed *now* is whether its
+	/// active records carry more than one key.
 	pub disputed: bool,
 }
 
@@ -151,7 +153,7 @@ pub mod pallet {
 		WrongAddress,
 		/// The post-quantum signature does not verify (or the key is malformed).
 		BadPqSignature,
-		/// This key is already actively bound to the address.
+		/// This key is already actively bound to the address (bind or rotate).
 		AlreadyBound,
 		/// No such binding, or it is not active.
 		NotActive,
@@ -227,6 +229,13 @@ pub mod pallet {
 			let msg = binding::rotate_message(&Self::genesis(), &address, index, &new_key, info.nonce);
 			ensure!(binding::verify_pq(&record.pq_public_key, &msg, &signature), Error::<T>::BadPqSignature);
 			ensure!(new_key.len() == binding::PQ_PUBLIC_LEN as usize, Error::<T>::BadPqSignature);
+			// The new key must not already be actively bound to the address (it would
+			// leave two active records of one key, e.g. rotating into a disputing key).
+			let new_id = binding::key_id(&new_key);
+			ensure!(
+				!Bindings::<T>::iter_prefix(address).any(|(_, r)| r.status == Status::Active && r.pq_key_id == new_id),
+				Error::<T>::AlreadyBound
+			);
 			let to = info.count;
 			record.status = Status::Rotated { to };
 			Bindings::<T>::insert(address, index, record);

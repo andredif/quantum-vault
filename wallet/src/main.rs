@@ -335,8 +335,21 @@ fn bind_call(b: Binding, c: ClassicalSignature, q: Vec<u8>) -> Result<qv_runtime
 fn show(node: &Node, address: Address) -> Result<(), String> {
 	let info: AddressInfo = node.runtime_call("KeyBindingApi_address_info", address)?;
 	let records: Vec<BindingRecord> = node.runtime_call("KeyBindingApi_bindings", address)?;
-	println!("{} ({}): {} binding(s), nonce {}{}", address.to_text(), address.chain().name(), info.count, info.nonce,
-		if info.disputed { ", DISPUTED (bound to more than one key)" } else { "" });
+	let mut active: Vec<_> = records.iter().filter(|r| r.status == Status::Active).map(|r| r.pq_key_id).collect();
+	active.sort();
+	active.dedup();
+	let dispute = match (active.len(), info.disputed) {
+		(n, _) if n > 1 => format!(", DISPUTED: {n} different active keys"),
+		(_, true) => ", disputed in the past (see the records)".to_string(),
+		_ => String::new(),
+	};
+	println!(
+		"{} ({}): {} binding(s), nonce {}{dispute}",
+		address.to_text(),
+		address.chain().name(),
+		info.count,
+		info.nonce
+	);
 	for (i, r) in records.iter().enumerate() {
 		let status = match r.status {
 			Status::Active => "active".to_string(),
@@ -445,6 +458,10 @@ fn run(cli: Cli) -> Result<(), String> {
 			let info: AddressInfo = node.runtime_call("KeyBindingApi_address_info", address)?;
 			let old = secrets.pq("Current")?;
 			let new = secrets.pq("New")?;
+			let records: Vec<BindingRecord> = node.runtime_call("KeyBindingApi_bindings", address)?;
+			if records.iter().any(|r| r.status == Status::Active && r.pq_key_id == new.key_id()) {
+				return Err("the new key is already actively bound to this address".into())
+			}
 			let genesis = node.genesis_hash()?;
 			let msg = binding::rotate_message(&genesis, &address, index, &new.public_bytes(), info.nonce);
 			let sig = old.sign(&msg)?;

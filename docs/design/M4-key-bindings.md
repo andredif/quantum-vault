@@ -169,6 +169,11 @@ and attestation sets.
 * **Not yet:** the "public key already exposed" flag (needs chain history the
   runtime does not have; can be added from the proof bundle side), Taproot
   (BIP-322), weights benchmarks, proof bundles (step 2).
+* **Live-test fix (2026-12-15).** Rotation into a key that is already actively
+  bound to the address (e.g. the disputing key) is refused (`AlreadyBound`), like
+  a second `bind` of the same key: it left two active records of one key. The
+  `disputed` flag is history ("a dispute happened"); `qv-wallet show` reports a
+  dispute *now* only when the active records carry more than one key.
 * **Sizes.** A binding extrinsic is ~20.6 KB (ML-DSA-65 transaction signature +
   dual key 2,626 B + dual signature 12,485 B); paid once per address.
 

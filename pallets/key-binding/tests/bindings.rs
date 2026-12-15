@@ -172,14 +172,28 @@ fn rotation_and_revocation_need_only_the_post_quantum_key() {
 		assert_eq!(Bindings::<Test>::get(a, 0).unwrap().status, Status::Rotated { to: 1 });
 		let r = Bindings::<Test>::get(a, 1).unwrap();
 		assert_eq!((r.classical, r.rotated_from, r.status), (false, Some(0), Status::Active));
+		// Rotating into a key already actively bound to the address is refused.
+		assert_ok!(bind(Chain::Bitcoin, BtcKind::P2wpkh, &pq(2)));
+		let taken: pallet_key_binding::PqPublicKey = pq(2).public_bytes().try_into().unwrap();
+		let msg = binding::rotate_message(&g, &a, 1, &taken, 3);
+		let s2: pallet_key_binding::PqSignature = pq(1).sign(&msg).unwrap().try_into().unwrap();
+		assert_noop!(
+			KeyBinding::rotate(RuntimeOrigin::signed(1), a, 1, taken, s2),
+			Error::<Test>::AlreadyBound
+		);
 		// Replay, and rotating a rotated binding, fail.
 		assert_noop!(KeyBinding::rotate(RuntimeOrigin::signed(1), a, 0, new_key, sig), Error::<Test>::NotActive);
 		// The new key revokes its binding.
-		let msg = binding::revoke_message(&g, &a, 1, 2);
+		let msg = binding::revoke_message(&g, &a, 1, 3);
 		let sig: pallet_key_binding::PqSignature = pq(1).sign(&msg).unwrap().try_into().unwrap();
 		assert_ok!(KeyBinding::revoke(RuntimeOrigin::signed(1), a, 1, sig));
 		assert_eq!(Bindings::<Test>::get(a, 1).unwrap().status, Status::Revoked);
-		assert!(!Addresses::<Test>::get(a).disputed);
+		// The binding of pq(2) next to the active pq(1) was a dispute: the flag keeps
+		// that history even now that only pq(2) is active.
+		assert!(Addresses::<Test>::get(a).disputed);
+		let active: Vec<_> = KeyBinding::bindings(a).into_iter().filter(|r| r.status == Status::Active).collect();
+		assert_eq!(active.len(), 1);
+		assert_eq!(active[0].pq_key_id, pq(2).key_id());
 	});
 }
 
