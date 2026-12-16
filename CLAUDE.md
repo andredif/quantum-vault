@@ -113,7 +113,7 @@ node/src/monitoring.rs           `qv_*` Prometheus metrics task + `qv-node check
 docker/monitoring/               Prometheus config, alert rules, Grafana provisioning + dashboard
 pallets/key-binding/             M4 key bindings (binding.rs: text, encodings, signature checks; no_std)
 crates/wallet-core/              qv-wallet-core: BIP-39/32, SLIP-10, message signing, independent PQ key
-wallet/                          qv-wallet binary (bind, prepare/sign/submit, rotate, revoke, show)
+wallet/                          qv-wallet binary (bind, prepare/sign/submit, rotate, revoke, show, export-proof/verify-proof)
 runtime/src/dev_attestation_keys.rs  precomputed dev dual keys (checked by runtime/tests/checkpoints.rs)
 crates/pq-substrate/src/keystore.rs    QvKeystore (LocalKeystore wrapper for ML-DSA keys)
 runtime/src/lib.rs               Signature = QvSignature

@@ -42,6 +42,55 @@ impl Node {
 		T::decode(&mut &bytes[..]).map_err(|e| format!("{method}: {e}"))
 	}
 
+	/// A runtime call in the state of block `at`.
+	pub fn runtime_call_at<T: Decode>(&self, method: &str, args: impl Encode, at: H256) -> Result<T, String> {
+		let r = self.call(
+			"state_call",
+			json!([method, format!("0x{}", hex::encode(args.encode())), format!("0x{}", hex::encode(at))]),
+		)?;
+		T::decode(&mut &bytes(&r)?[..]).map_err(|e| format!("{method}: {e}"))
+	}
+
+	/// The `ws://` address of the same endpoint.
+	pub fn ws_url(&self) -> String {
+		self.url.replacen("http://", "ws://", 1).replacen("https://", "wss://", 1)
+	}
+
+	/// Wait (up to `timeout`) for a GRANDPA justification of a block numbered at
+	/// least `min`, from `grandpa_subscribeJustifications`. Returns its SCALE bytes.
+	pub fn next_justification(&self, min: u32, timeout: Duration) -> Result<Vec<u8>, String> {
+		use tungstenite::{stream::MaybeTlsStream, Message};
+		let url = self.ws_url();
+		let (mut ws, _) = tungstenite::connect(url.as_str()).map_err(|e| format!("websocket {url}: {e}"))?;
+		if let MaybeTlsStream::Plain(s) = ws.get_mut() {
+			let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+		}
+		let req = json!({"jsonrpc": "2.0", "id": 1, "method": "grandpa_subscribeJustifications", "params": []});
+		ws.send(Message::text(req.to_string())).map_err(|e| e.to_string())?;
+		let deadline = std::time::Instant::now() + timeout;
+		while std::time::Instant::now() < deadline {
+			let msg = match ws.read() {
+				Ok(m) => m,
+				Err(tungstenite::Error::Io(e))
+					if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) =>
+					continue,
+				Err(e) => return Err(format!("websocket: {e}")),
+			};
+			let Ok(text) = msg.to_text() else { continue };
+			let Ok(v) = serde_json::from_str::<Value>(text) else { continue };
+			if let Some(err) = v.get("error") {
+				return Err(format!("grandpa_subscribeJustifications: {err} (node without the GRANDPA RPC? rebuild qv-node)"))
+			}
+			let Some(j) = v["params"]["result"].as_str() else { continue };
+			let j = bytes(&json!(j))?;
+			// `GrandpaJustification { round: u64, commit: { target_hash, target_number: u32, .. } }`
+			if j.len() >= 44 && u32::from_le_bytes(j[40..44].try_into().unwrap()) >= min {
+				return Ok(j)
+			}
+		}
+		Err(format!("no GRANDPA justification for block >= #{min} within {}s (is finality progressing?)", timeout.as_secs()))
+	}
+
 	pub fn genesis_hash(&self) -> Result<H256, String> {
 		let v = self.call("chain_getBlockHash", json!([0]))?;
 		let bytes = hex::decode(v.as_str().unwrap_or("").trim_start_matches("0x")).map_err(|e| e.to_string())?;
@@ -196,4 +245,9 @@ mod tests {
 		let e = sp_runtime::DispatchError::Module(sp_runtime::ModuleError { index: 8, error, message: None });
 		assert_eq!(super::explain(&e), "BadPqSignature (wrong post-quantum mnemonic for this binding?)");
 	}
+}
+
+/// Bytes of a `"0x…"` JSON string.
+pub fn bytes(v: &Value) -> Result<Vec<u8>, String> {
+	hex::decode(v.as_str().ok_or("expected a hex string")?.trim_start_matches("0x")).map_err(|e| e.to_string())
 }

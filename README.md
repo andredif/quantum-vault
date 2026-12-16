@@ -23,7 +23,14 @@ Plan: [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Status
 
-**M4 step 1: key bindings and the `qv-wallet` command line** ✅ (implemented; live test pending)
+**M4 step 2: `.qvbind` proof bundles** ✅ (implemented; live test pending)
+
+* `qv-wallet export-proof` packs a binding, both its signatures, an ML-DSA-87
+  GRANDPA justification of a finalized block and a state proof of the address's
+  records and anchor checkpoints; `qv-wallet verify-proof` checks it with no
+  node, trusting only the (pinnable) GRANDPA authority set.
+
+**M4 step 1: key bindings and the `qv-wallet` command line** ✅ (verified live on the Docker testnet)
 
 * Bind a Bitcoin (`bc1q…`, `1…`), Ethereum or Solana address to an
   **independent post-quantum key** (its own 24-word mnemonic): the address's key

@@ -114,12 +114,32 @@ machine submits.
 
 ## 6. Proof bundle (`.qvbind`)
 
-Self-contained, verifiable offline like `.qvatt`:
-the binding and both signatures; the Quantum Vault block that included it with
-the extrinsic's inclusion proof; a GRANDPA justification (ML-DSA-87 signatures of
-the validator set) finalizing that block or a later one; the `.qvatt` files of the
-anchors. `qv-wallet verify-proof` checks all of it against the genesis validator
-and attestation sets.
+Self-contained, verifiable offline like `.qvatt`. As implemented (step 2):
+
+* the binding and **both signatures** (classical over the readable text,
+  ML-DSA-87 + SLH-DSA over its encoding), taken from the `bind` extrinsic;
+* a finalized Quantum Vault **header** F (at or after the record's block) and a
+  **GRANDPA justification** of F: ML-DSA-87 precommits carrying ≥ 2/3 of the
+  weight of the authority set, plus that set and its id;
+* a **state proof** against F's state root of the address summary
+  (`Addresses`), **every** record of the address (`Bindings`, so disputes,
+  rotations and revocations up to F are visible) and the **checkpoints** the
+  binding is anchored to (`Checkpoints` / `EthCheckpoints` / `SolCheckpoints`,
+  whose MMR roots must equal the anchors).
+
+The state proof replaces the extrinsic inclusion proof of the first draft: it
+proves the chain's verdict (the record exists, with its status), not only that a
+transaction was included. The anchors' `.qvatt` files are not embedded: the
+anchor checkpoints are proven from F's state, which the same justification
+finalizes; `qv-node attestation export` still gives them, and their dual
+signatures, to whoever wants them.
+
+`qv-wallet verify-proof file.qvbind` checks all of it with no node and prints
+what is proven (address, key id, record block, anchors, finalized block, status
+and the other records of the address at F). The only trust input is the GRANDPA
+authority set: the report prints its hash (`grandpa.set_hash` = BLAKE2-256 of
+`quantum-vault/v1/grandpa-set`, set id, authorities), and
+`--authorities-hash 0x…` pins it.
 
 ## 7. Plan
 
@@ -168,12 +188,24 @@ and attestation sets.
   MMR root against `pallet-checkpoints` (runtime `CheckpointAnchors`).
 * **Not yet:** the "public key already exposed" flag (needs chain history the
   runtime does not have; can be added from the proof bundle side), Taproot
-  (BIP-322), weights benchmarks, proof bundles (step 2).
+  (BIP-322), weights benchmarks.
 * **Live-test fix (2026-12-15).** Rotation into a key that is already actively
   bound to the address (e.g. the disputing key) is refused (`AlreadyBound`), like
   a second `bind` of the same key: it left two active records of one key. The
   `disputed` flag is history ("a dispute happened"); `qv-wallet show` reports a
   dispute *now* only when the active records carry more than one key.
+* **Step 2 (2026-12-16): proof bundles.** `qv-wallet export-proof --address …
+  --binding N --out p.qvbind` and `qv-wallet verify-proof p.qvbind
+  [--authorities-hash 0x…]` (`wallet/src/proof.rs`). The node now serves the
+  GRANDPA RPC (`sc-consensus-grandpa-rpc`, node change only, no runtime change):
+  `export-proof` uses `grandpa_proveFinality` when the node has stored a
+  justification at or after the record (every 512 blocks and at set changes),
+  otherwise it waits for the next one on `grandpa_subscribeJustifications`
+  (websocket, a few seconds). The exporter verifies the bundle before writing it.
+  Only records created by `bind` can be exported (a rotated record carries only
+  the previous key's signature: export the original binding, whose state proof
+  shows the rotation). ~52 KB with 4 validators (each precommit carries a
+  2,592 B key and a 4,627 B signature).
 * **Sizes.** A binding extrinsic is ~20.6 KB (ML-DSA-65 transaction signature +
   dual key 2,626 B + dual signature 12,485 B); paid once per address.
 
@@ -183,4 +215,7 @@ BIP-32 and SLIP-10 test vector 1; web3.js's EIP-191 example), pallet (every
 address kind; forged, mismatched, replayed, wrongly anchored bindings refused;
 disputes kept; rotation and revocation by the post-quantum key only; cutoff;
 Electrum-style headers), runtime (a wallet-signed binding through `Executive`,
-fee paid).
+fee paid), proof bundles (a binding in a real runtime state, a justification by
+3 of 4 ML-DSA-87 authorities: verifies offline; 2 of 4, another state root,
+another binding, a precommit for another round, an authority outside the set,
+a wrong pinned set: all refused).

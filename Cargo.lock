@@ -8817,6 +8817,7 @@ dependencies = [
  "sc-consensus",
  "sc-consensus-aura",
  "sc-consensus-grandpa",
+ "sc-consensus-grandpa-rpc",
  "sc-executor",
  "sc-network",
  "sc-offchain",
@@ -8960,10 +8961,14 @@ dependencies = [
  "base64 0.22.1",
  "bs58",
  "clap",
+ "finality-grandpa",
  "frame-metadata-hash-extension",
+ "frame-support",
  "frame-system",
  "hex",
+ "pallet-checkpoints",
  "pallet-key-binding",
+ "pallet-timestamp",
  "pallet-transaction-payment",
  "parity-scale-codec",
  "qv-pq-substrate",
@@ -8971,9 +8976,14 @@ dependencies = [
  "qv-wallet-core",
  "rpassword",
  "serde_json",
+ "sp-consensus-grandpa",
  "sp-core",
+ "sp-genesis-builder",
  "sp-io",
  "sp-runtime",
+ "sp-state-machine",
+ "sp-trie",
+ "tungstenite",
  "ureq",
  "zeroize",
 ]
@@ -9959,6 +9969,27 @@ dependencies = [
  "sp-keystore",
  "sp-runtime",
  "substrate-prometheus-endpoint",
+ "thiserror 1.0.69",
+]
+
+[[package]]
+name = "sc-consensus-grandpa-rpc"
+version = "0.48.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3c9515bc759567fa7474c63cbbdae53e96ccb9a53200bd438bb01610ef280299"
+dependencies = [
+ "finality-grandpa",
+ "futures",
+ "jsonrpsee 0.24.11",
+ "log",
+ "parity-scale-codec",
+ "sc-client-api",
+ "sc-consensus-grandpa",
+ "sc-rpc",
+ "serde",
+ "sp-blockchain",
+ "sp-core",
+ "sp-runtime",
  "thiserror 1.0.69",
 ]
 

@@ -151,8 +151,9 @@ Design: [`docs/design/M4-key-bindings.md`](design/M4-key-bindings.md)
       chain), air-gapped prepare/sign/submit of a P2WPKH address (block #169)
 - [x] Step 1 live: `sign --external` with a MetaMask `personal_sign` signature (Ethereum, block #303):
       the EIP-191 format is compatible with a real wallet
-- [ ] Proof bundle export and offline verification (`.qvbind`: binding + inclusion proof +
-      GRANDPA justification + checkpoint attestations)
+- [x] Proof bundle export and offline verification (`.qvbind`: binding + both signatures +
+      ML-DSA-87 GRANDPA justification + state proof of the records and anchor checkpoints)
+- [ ] Step 2 live: export and verify a `.qvbind` on the Docker testnet
 - [ ] BIP-322 / Taproot addresses
 - [ ] Quantum Vault wallet app: desktop and browser extension on `qv-wallet-core` (Wasm),
       Ledger/Trezor message signing

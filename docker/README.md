@@ -159,3 +159,11 @@ pq.pub --out req.json` (online) → `sign --request req.json --chain … --out
 signed.json` (offline; `--external` to paste a signature made by a hardware or
 other wallet) → `submit --signed signed.json --payer //Bob` (online). Then
 `rotate` / `revoke` with the post-quantum mnemonic only.
+
+Proofs for third parties (no secrets needed):
+
+```bash
+$W export-proof --address bc1q… --binding 0 --out bind.qvbind   # needs a node
+$W verify-proof bind.qvbind                                     # offline
+$W verify-proof bind.qvbind --authorities-hash 0x…              # pin the GRANDPA set
+```

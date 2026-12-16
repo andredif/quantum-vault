@@ -7,8 +7,10 @@
 //!
 //! Online in one go: `bind`. Air-gapped: `prepare` (online) → `sign` (offline) →
 //! `submit` (online). Hardware or external wallets: `sign --external`.
+//! Proofs for third parties: `export-proof` → `.qvbind` → `verify-proof` (offline).
 
 mod node;
+mod proof;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use codec::{Decode, Encode};
@@ -177,6 +179,27 @@ enum Cmd {
 		address: String,
 		#[command(flatten)]
 		online: Online,
+	},
+	/// Export a `.qvbind` proof of a binding: both signatures, a GRANDPA
+	/// justification (ML-DSA-87) of a finalized block, and a state proof of the
+	/// record. Anyone can verify it offline with `verify-proof`.
+	ExportProof {
+		#[arg(long)]
+		address: String,
+		/// Binding index (see `show`).
+		#[arg(long, default_value_t = 0)]
+		binding: u32,
+		#[arg(long)]
+		out: String,
+		#[command(flatten)]
+		online: Online,
+	},
+	/// Verify a `.qvbind` proof offline. `--authorities-hash` pins the GRANDPA
+	/// authority set you trust (as printed by a previous verification).
+	VerifyProof {
+		file: String,
+		#[arg(long)]
+		authorities_hash: Option<String>,
 	},
 }
 
@@ -522,6 +545,40 @@ fn run(cli: Cli) -> Result<(), String> {
 			show(&node, address)
 		},
 		Cmd::Show { address, online } => show(&Node::new(&online.node), parse_address(&address)?),
+		Cmd::ExportProof { address, binding: index, out, online } => {
+			let file = proof::export(&Node::new(&online.node), parse_address(&address)?, index)?;
+			let bytes = file.encode();
+			std::fs::write(&out, &bytes).map_err(|e| format!("{out}: {e}"))?;
+			let report = proof::verify(&file, None)?;
+			println!("{}", serde_json::to_string_pretty(&report).unwrap());
+			eprintln!("wrote {out} ({} bytes)", bytes.len());
+			Ok(())
+		},
+		Cmd::VerifyProof { file, authorities_hash } => {
+			let bytes = std::fs::read(&file).map_err(|e| format!("{file}: {e}"))?;
+			let pin = authorities_hash
+				.map(|h| {
+					hex::decode(h.trim_start_matches("0x"))
+						.ok()
+						.filter(|b| b.len() == 32)
+						.map(|b| sp_core::H256::from_slice(&b))
+						.ok_or("--authorities-hash: 32 bytes in hex")
+				})
+				.transpose()?;
+			match proof::verify_bytes(&bytes, pin) {
+				Ok(report) => {
+					println!("{}", serde_json::to_string_pretty(&report).unwrap());
+					if pin.is_none() {
+						eprintln!(
+							"note: the GRANDPA authority set was not pinned; compare grandpa.set_hash with a source \
+							 you trust, then pass it with --authorities-hash"
+						);
+					}
+					Ok(())
+				},
+				Err(e) => Err(format!("INVALID proof: {e}")),
+			}
+		},
 	}
 }
 

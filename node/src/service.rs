@@ -243,13 +243,38 @@ pub fn new_full<
 	let enable_grandpa = !config.disable_grandpa;
 	let prometheus_registry = config.prometheus_registry().cloned();
 
+	// GRANDPA RPC (M4 step 2): `grandpa_proveFinality` and
+	// `grandpa_subscribeJustifications` give `qv-wallet export-proof` the
+	// ML-DSA-87 signed justification that finalizes a key binding.
+	let shared_voter_state = SharedVoterState::empty();
 	let rpc_extensions_builder = {
 		let client = client.clone();
 		let pool = transaction_pool.clone();
+		let shared_voter_state = shared_voter_state.clone();
+		let shared_authority_set = grandpa_link.shared_authority_set().clone();
+		let justification_stream = grandpa_link.justification_stream();
+		let finality_proof_provider = sc_consensus_grandpa::FinalityProofProvider::new_for_service(
+			backend.clone(),
+			Some(shared_authority_set.clone()),
+		);
 
-		Box::new(move |_| {
+		Box::new(move |subscription_executor| {
+			use sc_consensus_grandpa_rpc::{Grandpa, GrandpaApiServer};
 			let deps = crate::rpc::FullDeps { client: client.clone(), pool: pool.clone() };
-			crate::rpc::create_full(deps).map_err(Into::into)
+			let mut module = crate::rpc::create_full(deps).map_err(sc_service::Error::Application)?;
+			module
+				.merge(
+					Grandpa::new(
+						subscription_executor,
+						shared_authority_set.clone(),
+						shared_voter_state.clone(),
+						justification_stream.clone(),
+						finality_proof_provider.clone(),
+					)
+					.into_rpc(),
+				)
+				.map_err(|e| sc_service::Error::Application(e.into()))?;
+			Ok(module)
 		})
 	};
 
@@ -371,7 +396,7 @@ pub fn new_full<
 			notification_service: grandpa_notification_service,
 			voting_rule: sc_consensus_grandpa::VotingRulesBuilder::default().build(),
 			prometheus_registry,
-			shared_voter_state: SharedVoterState::empty(),
+			shared_voter_state,
 			telemetry: telemetry.as_ref().map(|x| x.handle()),
 			offchain_tx_pool_factory: OffchainTransactionPoolFactory::new(transaction_pool),
 		};
