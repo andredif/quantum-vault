@@ -153,7 +153,10 @@ Design: [`docs/design/M4-key-bindings.md`](design/M4-key-bindings.md)
       the EIP-191 format is compatible with a real wallet
 - [x] Proof bundle export and offline verification (`.qvbind`: binding + both signatures +
       ML-DSA-87 GRANDPA justification + state proof of the records and anchor checkpoints)
-- [ ] Step 2 live: export and verify a `.qvbind` on the Docker testnet
+- [x] Step 2 live (2026-12-16, Docker testnet): `.qvbind` of binding #0 of 0x4B77…D0cf exported
+      (68.5 KB) and verified offline: EIP-191 + ML-DSA-87 + SLH-DSA signatures, record of block #23
+      finalized by block #430 (3 of 4 ML-DSA-87 precommits), rotation to #2 and the current dispute
+      visible in the proven state
 - [ ] BIP-322 / Taproot addresses
 - [ ] Quantum Vault wallet app: desktop and browser extension on `qv-wallet-core` (Wasm),
       Ledger/Trezor message signing

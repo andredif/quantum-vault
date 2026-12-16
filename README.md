@@ -23,7 +23,7 @@ Plan: [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Status
 
-**M4 step 2: `.qvbind` proof bundles** ✅ (implemented; live test pending)
+**M4 step 2: `.qvbind` proof bundles** ✅ (verified live on the Docker testnet)
 
 * `qv-wallet export-proof` packs a binding, both its signatures, an ML-DSA-87
   GRANDPA justification of a finalized block and a state proof of the address's
