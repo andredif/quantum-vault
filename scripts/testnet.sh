@@ -219,6 +219,12 @@ case "${1:-}" in
   relay) "${COMPOSE[@]}" --profile relay up -d relayer eth-relayer
          echo "testnet: relayers started; 'scripts/testnet.sh logs relayer eth-relayer' to follow them" ;;
   logs) shift; "${COMPOSE[@]}" --profile relay logs -f --tail=50 "$@" ;;
-  down) shift; "${COMPOSE[@]}" --profile relay --profile monitoring down "$@" ;;
+  down) shift; "${COMPOSE[@]}" --profile relay --profile monitoring down "$@"
+         # `down -v` skips volumes whose labels it does not recognise ("Volume was
+         # not created by Docker Compose"): remove the project's volumes explicitly.
+         if [[ " $* " == *" -v "* || " $* " == *" --volumes "* ]]; then
+           vols=$(docker volume ls -q --filter name='^quantum-vault_')
+           if [[ -n "$vols" ]]; then docker volume rm $vols; fi
+         fi ;;
   *) sed -n '2,15p' "$0"; exit 1 ;;
 esac

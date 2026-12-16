@@ -369,7 +369,16 @@ pub fn export(
 		))?;
 	// 2. A GRANDPA justification of a block >= the record's: a stored one if the
 	//    node has it, otherwise the next one the voters produce.
-	let stored = node.call("grandpa_proveFinality", serde_json::json!([record.block]))?;
+	//    `grandpa_proveFinality` errors ("Block not covered by authority set
+	//    changes") when no justification is stored after the block yet: that is
+	//    the common case on a young chain, not a failure.
+	let stored = match node.call("grandpa_proveFinality", serde_json::json!([record.block])) {
+		Ok(v) => v,
+		Err(e) => {
+			eprintln!("no stored justification covers block #{} ({e})", record.block);
+			serde_json::Value::Null
+		},
+	};
 	let (target, justification) = if stored.is_null() {
 		eprintln!("waiting for the next GRANDPA justification…");
 		let j = node.next_justification(record.block, std::time::Duration::from_secs(180))?;
