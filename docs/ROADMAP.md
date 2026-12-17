@@ -171,4 +171,11 @@ Design: [`docs/design/M4-key-bindings.md`](design/M4-key-bindings.md)
 
 - [ ] STARK proof of BIP-39 seed → BIP-32 key → address (no prior binding needed)
 - [ ] STARK aggregation of signatures in blocks/justifications (research)
+- [ ] Validator set management before the public testnet: today the GRANDPA/Aura authorities are
+      fixed at genesis (no `pallet-session`); add a validator manager under Root (later governance)
+      or session/staking, with GRANDPA set changes
+- [ ] Authority-set handoff proofs: `qv-proof` verifies the chain of GRANDPA set changes (each new
+      set announced in a block finalized by >= 2/3 of the previous one) from a pinned set (the
+      genesis set) to the set that finalizes a binding; `.qvbind` v2 carries that chain, so a wallet
+      pins one hash per network while validators change
 - [ ] Public testnet, external audit of `pq-crypto`, first custodian pilot
