@@ -16,6 +16,8 @@
 
 extern crate alloc;
 
+pub mod outcome;
+
 use alloc::vec::Vec;
 use codec::{Compact, Encode, Output};
 use qv_binding::{Address, Binding, ClassicalSignature, PqPublicKey, PqSignature, H256};

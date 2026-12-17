@@ -224,3 +224,171 @@ fn executive_applies_qv_tx_extrinsics() {
 		let _: Address = acc.address;
 	});
 }
+
+// ----- dry-run results (qv_tx::outcome) -----
+
+use qv_tx::outcome::{self, DispatchError as QvDispatch, InvalidTransaction as QvInvalid, TransactionValidityError as QvValidity};
+use sp_runtime::{
+	transaction_validity::{InvalidTransaction, TransactionValidityError, UnknownTransaction},
+	ApplyExtrinsicResult, ArithmeticError, DispatchError, ModuleError, TokenError, TransactionalError,
+};
+
+fn mirror(r: ApplyExtrinsicResult) -> outcome::ApplyExtrinsicResult {
+	let bytes = r.encode();
+	outcome::decode_apply_result(&bytes).unwrap_or_else(|e| panic!("{r:?}: {e}"))
+}
+
+#[test]
+fn dry_run_results_decode_like_the_runtime() {
+	use QvDispatch as Q;
+	assert_eq!(mirror(Ok(Ok(()))), Ok(Ok(())));
+	let cases: Vec<(DispatchError, Q)> = vec![
+		(DispatchError::Other("x"), Q::Other),
+		(DispatchError::CannotLookup, Q::CannotLookup),
+		(DispatchError::BadOrigin, Q::BadOrigin),
+		(
+			DispatchError::Module(ModuleError { index: 8, error: [3, 0, 0, 0], message: Some("BadAnchor") }),
+			Q::Module(outcome::ModuleError { index: 8, error: [3, 0, 0, 0] }),
+		),
+		(DispatchError::ConsumerRemaining, Q::ConsumerRemaining),
+		(DispatchError::NoProviders, Q::NoProviders),
+		(DispatchError::TooManyConsumers, Q::TooManyConsumers),
+		(DispatchError::Token(TokenError::FundsUnavailable), Q::Token(0)),
+		(DispatchError::Token(TokenError::NotExpendable), Q::Token(8)),
+		(DispatchError::Token(TokenError::Blocked), Q::Token(9)),
+		(DispatchError::Arithmetic(ArithmeticError::Overflow), Q::Arithmetic(1)),
+		(DispatchError::Transactional(TransactionalError::NoLayer), Q::Transactional(1)),
+		(DispatchError::Exhausted, Q::Exhausted),
+		(DispatchError::Corruption, Q::Corruption),
+		(DispatchError::Unavailable, Q::Unavailable),
+		(DispatchError::RootNotAllowed, Q::RootNotAllowed),
+	];
+	for (e, q) in cases {
+		assert_eq!(mirror(Ok(Err(e))), Ok(Err(q)), "{e:?}");
+	}
+	let invalid: Vec<(InvalidTransaction, QvInvalid)> = vec![
+		(InvalidTransaction::Call, QvInvalid::Call),
+		(InvalidTransaction::Payment, QvInvalid::Payment),
+		(InvalidTransaction::Future, QvInvalid::Future),
+		(InvalidTransaction::Stale, QvInvalid::Stale),
+		(InvalidTransaction::BadProof, QvInvalid::BadProof),
+		(InvalidTransaction::AncientBirthBlock, QvInvalid::AncientBirthBlock),
+		(InvalidTransaction::ExhaustsResources, QvInvalid::ExhaustsResources),
+		(InvalidTransaction::Custom(7), QvInvalid::Custom(7)),
+		(InvalidTransaction::BadMandatory, QvInvalid::BadMandatory),
+		(InvalidTransaction::MandatoryValidation, QvInvalid::MandatoryValidation),
+		(InvalidTransaction::BadSigner, QvInvalid::BadSigner),
+		(InvalidTransaction::IndeterminateImplicit, QvInvalid::IndeterminateImplicit),
+		(InvalidTransaction::UnknownOrigin, QvInvalid::UnknownOrigin),
+	];
+	for (e, q) in invalid {
+		assert_eq!(mirror(Err(TransactionValidityError::Invalid(e))), Err(QvValidity::Invalid(q)), "{e:?}");
+	}
+	assert_eq!(
+		mirror(Err(TransactionValidityError::Unknown(UnknownTransaction::Custom(2)))),
+		Err(QvValidity::Unknown(outcome::UnknownTransaction::Custom(2)))
+	);
+}
+
+#[test]
+fn pallet_error_names_match_the_runtime() {
+	use pallet_key_binding::Error as K;
+	let kb: Vec<K<Runtime>> = vec![
+		K::BadBinding,
+		K::BadNonce,
+		K::CutoffPassed,
+		K::BadAnchor,
+		K::WrongSignatureScheme,
+		K::BadClassicalSignature,
+		K::WrongAddress,
+		K::BadPqSignature,
+		K::AlreadyBound,
+		K::NotActive,
+	];
+	assert_eq!(kb.len(), outcome::KEY_BINDING_ERRORS.len());
+	for e in kb {
+		let name = format!("{e:?}");
+		let d: DispatchError = e.into();
+		let text = outcome::describe(&mirror(Ok(Err(d)))).unwrap_err();
+		assert!(text.contains(&format!("KeyBinding.{name}:")), "{name}: {text}");
+	}
+	use pallet_balances::Error as B;
+	let b: Vec<B<Runtime>> = vec![
+		B::VestingBalance,
+		B::LiquidityRestrictions,
+		B::InsufficientBalance,
+		B::ExistentialDeposit,
+		B::Expendability,
+		B::ExistingVestingSchedule,
+		B::DeadAccount,
+		B::TooManyReserves,
+		B::TooManyHolds,
+		B::TooManyFreezes,
+		B::IssuanceDeactivated,
+		B::DeltaZero,
+	];
+	assert_eq!(b.len(), outcome::BALANCES_ERRORS.len());
+	for e in b {
+		let name = format!("{e:?}");
+		let d: DispatchError = e.into();
+		let text = outcome::describe(&mirror(Ok(Err(d)))).unwrap_err();
+		assert!(text.ends_with(&format!("Balances.{name}")), "{name}: {text}");
+	}
+}
+
+#[test]
+fn dry_runs_of_failing_extrinsics_are_explained() {
+	dev_ext().execute_with(|| {
+		let genesis = System::block_hash(0);
+		let p = |nonce| TxParams {
+			nonce,
+			tip: 0,
+			era: Era::Immortal,
+			era_block_hash: genesis,
+			genesis,
+			spec_version: qv_runtime::VERSION.spec_version,
+			transaction_version: qv_runtime::VERSION.transaction_version,
+		};
+		let apply = |bytes: Vec<u8>| Executive::apply_extrinsic(UncheckedExtrinsic::decode(&mut &bytes[..]).unwrap());
+		let kp = dev::keypair("Bob");
+		let too_much = Call::TransferKeepAlive { dest: dev::account("Charlie").into(), value: u128::MAX / 2 };
+		let r = mirror(apply(qv_tx::sign(&kp, &too_much, &p(0)).unwrap()));
+		let text = outcome::describe(&r).unwrap_err();
+		println!("transfer beyond the balance: {text}");
+		assert!(text.starts_with("would fail: "), "{text}");
+		// Its nonce was used (fee paid): replaying it is refused before dispatch.
+		let r = mirror(apply(qv_tx::sign(&kp, &too_much, &p(0)).unwrap()));
+		assert_eq!(r, Err(QvValidity::Invalid(QvInvalid::Stale)));
+		assert_eq!(outcome::describe(&r).unwrap_err(), "refused: the nonce was already used (a transaction got in first)");
+		// A binding of the same key twice: KeyBinding.AlreadyBound.
+		let acc = SourceWallet::from_mnemonic(ABANDON, "").unwrap().account(Chain::Ethereum, BtcKind::P2wpkh, 0).unwrap();
+		let pq = PqWallet::from_mnemonic(ABANDON, "").unwrap();
+		let mut nonce = 1;
+		for expect_ok in [true, false] {
+			let (qv_genesis, bnonce, anchors) = KeyBinding::binding_template(acc.address);
+			let b = Binding {
+				version: binding::VERSION,
+				qv_genesis,
+				address: acc.address,
+				pq_public_key: pq.public_bytes().try_into().unwrap(),
+				nonce: bnonce,
+				anchors: anchors.try_into().unwrap(),
+			};
+			let call = Call::Bind {
+				classical_signature: acc.sign(&b.text()).unwrap(),
+				pq_signature: pq.sign(&b.pq_message()).unwrap().try_into().unwrap(),
+				binding: b,
+			};
+			let r = mirror(apply(qv_tx::sign(&kp, &call, &p(nonce)).unwrap()));
+			nonce += 1;
+			if expect_ok {
+				assert_eq!(r, Ok(Ok(())));
+			} else {
+				assert_eq!(
+					outcome::describe(&r).unwrap_err(),
+					"would fail: KeyBinding.AlreadyBound: this key is already actively bound to the address"
+				);
+			}
+		}
+	});
+}

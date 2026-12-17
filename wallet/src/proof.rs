@@ -54,6 +54,7 @@ pub fn proven_keys(address: Address, count: u32, anchors: &[binding::Anchor]) ->
 }
 
 /// Identifier of an authority set: BLAKE2-256 of `(set_id, authorities)`.
+#[cfg(test)]
 pub fn authorities_hash(set_id: u64, authorities: &AuthorityList) -> H256 {
 	let list = qv_proof::AuthorityList::decode(&mut &authorities.encode()[..])
 		.expect("ML-DSA-87 GRANDPA keys have the layout qv-proof mirrors; qed");
