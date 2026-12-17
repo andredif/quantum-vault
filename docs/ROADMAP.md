@@ -160,6 +160,12 @@ Design: [`docs/design/M4-key-bindings.md`](design/M4-key-bindings.md)
 - [ ] BIP-322 / Taproot addresses
 - [ ] Quantum Vault wallet app: desktop and browser extension on `qv-wallet-core` (Wasm),
       Ledger/Trezor message signing
+  - [x] Browser extension design approved (W1, `quantum-wallet/docs/design/W1-browser-extension.md`, 2026-12-17)
+  - [x] Step 0 spike: dual ML-DSA-87 + SLH-DSA signature in 0.84 s in a Chrome MV3 service worker, 522 KB Wasm
+  - [x] Step 1: shared wallet crates without `sp-io`, building for wasm32: `qv-binding` (format + pure
+        verifier, host-vs-pure tests), `qv-tx` (extrinsics, byte-identical to the runtime), `qv-proof`
+        (offline `.qvbind` verification, now used by `qv-wallet verify-proof`)
+  - [ ] Steps 2–8 in the `quantum-wallet` repository
 
 ## M5 — Ownership proofs and public testnet
 

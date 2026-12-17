@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/pq-crypto", "crates/binding", "crates/tx", "crates/pq-substrate", "crates/pq-p2p", "crates/p2p-tests", "crates/wallet-core", "pallets/checkpoints", "pallets/key-binding", "runtime", "node", "wallet"]
+members = ["crates/pq-crypto", "crates/binding", "crates/tx", "crates/proof", "crates/pq-substrate", "crates/pq-p2p", "crates/p2p-tests", "crates/wallet-core", "pallets/checkpoints", "pallets/key-binding", "runtime", "node", "wallet"]
 # Patched upstream crates (see vendor/README.md): used via [patch.crates-io], not members.
 exclude = ["vendor/sp-consensus-grandpa", "vendor/snow", "vendor/litep2p", "vendor/sc-network"]
 
@@ -68,6 +68,7 @@ pallet-checkpoints = { path = "pallets/checkpoints", default-features = false }
 pallet-key-binding = { path = "pallets/key-binding", default-features = false }
 qv-binding = { path = "crates/binding", default-features = false }
 qv-tx = { path = "crates/tx", default-features = false }
+qv-proof = { path = "crates/proof", default-features = false }
 qv-runtime = { path = "runtime", default-features = false }
 
 # polkadot-sdk stable2611 (versions taken from paritytech/polkadot-sdk-solochain-template@620fd94)

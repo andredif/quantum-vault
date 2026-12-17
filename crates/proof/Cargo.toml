@@ -1,0 +1,26 @@
+[package]
+name = "qv-proof"
+version = "0.1.0"
+description = "Offline verification of Quantum Vault .qvbind proof bundles (M4 §6): both binding signatures, ML-DSA-87 GRANDPA justification, state proof of the records and anchor checkpoints (no_std, no sp-io: runs in a browser)"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+codec = { features = ["derive"], workspace = true }
+qv-binding = { workspace = true, features = ["pure"] }
+qv-pq-crypto = { workspace = true }
+sp-trie = { version = "48.0.0", default-features = false }
+sp-core = { workspace = true }
+sp-crypto-hashing = { version = "0.1.0", default-features = false }
+
+[features]
+default = ["std"]
+# sp-trie and sp-core stay no_std even here: their `std` pulls an async runtime
+# that does not build for wasm32 (they still work inside std programs).
+std = ["codec/std", "qv-binding/std", "qv-pq-crypto/std", "sp-crypto-hashing/std"]

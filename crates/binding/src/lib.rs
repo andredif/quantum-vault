@@ -119,6 +119,47 @@ pub struct Binding {
 	pub anchors: BoundedVec<Anchor, ConstU32<MAX_ANCHORS>>,
 }
 
+// ----- what the chain records (storage of pallet-key-binding) -----
+
+#[derive(Clone, Copy, PartialEq, Eq, Encode, Decode, DecodeWithMemTracking, MaxEncodedLen, TypeInfo, Debug)]
+pub enum Status {
+	Active,
+	/// Replaced by binding `to` of the same address (signed by this key).
+	Rotated { to: u32 },
+	/// Revoked by its own key.
+	Revoked,
+}
+
+/// One recorded binding of an address.
+#[derive(Clone, PartialEq, Eq, Encode, Decode, TypeInfo, Debug)]
+pub struct BindingRecord {
+	pub pq_public_key: PqPublicKey,
+	pub pq_key_id: H256,
+	/// Quantum Vault block and time of the binding ("not after").
+	pub block: u32,
+	pub timestamp_ms: u64,
+	/// Checkpoints the binding was anchored to ("not before").
+	pub anchors: Vec<Anchor>,
+	/// `true` if made with the address's classical key; `false` for a rotation.
+	pub classical: bool,
+	/// Index of the binding this one rotated from.
+	pub rotated_from: Option<u32>,
+	pub status: Status,
+}
+
+/// Per-address summary.
+#[derive(Clone, Copy, PartialEq, Eq, Encode, Decode, MaxEncodedLen, TypeInfo, Debug, Default)]
+pub struct AddressInfo {
+	/// Records so far (indices `0..count`).
+	pub count: u32,
+	/// Nonce the next binding, rotation or revocation must carry.
+	pub nonce: u32,
+	/// A classical binding to a different key was made while one was active. It
+	/// stays set (history): whether the address is disputed *now* is whether its
+	/// active records carry more than one key.
+	pub disputed: bool,
+}
+
 /// Signature of the address's classical key over [`Binding::text`].
 #[derive(Clone, PartialEq, Eq, Encode, Decode, DecodeWithMemTracking, TypeInfo, Debug)]
 pub enum ClassicalSignature {

@@ -17,6 +17,7 @@ path = "src/main.rs"
 
 [dependencies]
 qv-wallet-core = { path = "../crates/wallet-core" }
+qv-proof = { workspace = true, features = ["std"] }
 pallet-key-binding = { workspace = true, default-features = true }
 pallet-checkpoints = { workspace = true, default-features = true }
 sp-consensus-grandpa = { workspace = true, default-features = true }

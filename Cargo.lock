@@ -8929,6 +8929,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "qv-proof"
+version = "0.1.0"
+dependencies = [
+ "parity-scale-codec",
+ "qv-binding",
+ "qv-pq-crypto",
+ "sp-core",
+ "sp-crypto-hashing",
+ "sp-trie",
+]
+
+[[package]]
 name = "qv-runtime"
 version = "0.0.0"
 dependencies = [
@@ -9002,6 +9014,7 @@ dependencies = [
  "pallet-transaction-payment",
  "parity-scale-codec",
  "qv-pq-substrate",
+ "qv-proof",
  "qv-runtime",
  "qv-wallet-core",
  "rpassword",

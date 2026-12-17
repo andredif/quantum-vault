@@ -11,17 +11,19 @@
 //!    summary, and the checkpoints the binding is anchored to.
 //!
 //! The verifier trusts only the authority set (pin it with `--authorities-hash`).
+//! Verification is `qv-proof` (no runtime, no host functions); this module builds
+//! bundles from a node and checks qv-proof's mirrored layouts against the runtime.
 
 use codec::{Decode, Encode};
 use pallet_key_binding::{
 	AddressInfo, BindingRecord, Status,
 	binding::{self, Address, Binding, ClassicalSignature},
 };
-use qv_runtime::{Header, Runtime};
+use qv_runtime::Header;
 use serde_json::{Value, json};
 use sp_consensus_grandpa::{AuthorityList, GrandpaJustification};
 use sp_core::H256;
-use sp_runtime::traits::{BlakeTwo256, Header as _};
+use sp_runtime::traits::Header as _;
 
 pub const MAGIC: [u8; 4] = *b"QVBD";
 pub const VERSION: u8 = 1;
@@ -45,251 +47,89 @@ pub struct QvBindFile {
 	pub state_proof: Vec<Vec<u8>>,
 }
 
-/// Storage keys a bundle proves: address summary, every record, anchor checkpoints.
+/// Storage keys a bundle proves: address summary, every record, anchor checkpoints
+/// (`qv-proof`; checked against the runtime's `hashed_key_for` by the tests).
 pub fn proven_keys(address: Address, count: u32, anchors: &[binding::Anchor]) -> Vec<Vec<u8>> {
-	let mut keys = vec![pallet_key_binding::Addresses::<Runtime>::hashed_key_for(
-		address,
-	)];
-	keys.extend(
-		(0..count).map(|i| pallet_key_binding::Bindings::<Runtime>::hashed_key_for(address, i)),
-	);
-	for (source, height, _) in anchors {
-		keys.push(match source {
-			1 => pallet_checkpoints::Checkpoints::<Runtime>::hashed_key_for(*height as u32),
-			2 => pallet_checkpoints::EthCheckpoints::<Runtime>::hashed_key_for(height),
-			_ => pallet_checkpoints::SolCheckpoints::<Runtime>::hashed_key_for(height),
-		});
-	}
-	keys
+	qv_proof::proven_keys(address, count, anchors)
 }
 
 /// Identifier of an authority set: BLAKE2-256 of `(set_id, authorities)`.
 pub fn authorities_hash(set_id: u64, authorities: &AuthorityList) -> H256 {
-	H256(sp_io::hashing::blake2_256(
-		&(b"quantum-vault/v1/grandpa-set", set_id, authorities).encode(),
-	))
+	let list = qv_proof::AuthorityList::decode(&mut &authorities.encode()[..])
+		.expect("ML-DSA-87 GRANDPA keys have the layout qv-proof mirrors; qed");
+	qv_proof::authorities_hash(set_id, &list)
 }
 
-/// GRANDPA finality check: `justification` finalizes `header` with ≥ 2/3 of the
-/// weight of `authorities` (set `set_id`). Returns the signers.
-pub fn verify_finality(
-	header: &Header,
-	justification: &[u8],
-	set_id: u64,
-	authorities: &AuthorityList,
-) -> Result<Vec<usize>, String> {
-	let j = GrandpaJustification::<Header>::decode(&mut &justification[..])
-		.map_err(|e| format!("justification: {e}"))?;
-	let target = header.hash();
-	if j.commit.target_hash != target || j.commit.target_number != *header.number() {
-		return Err("the justification is for another block".into());
-	}
-	let ancestry: std::collections::HashMap<H256, &Header> =
-		j.votes_ancestries.iter().map(|h| (h.hash(), h)).collect();
-	let total: u64 = authorities.iter().map(|(_, w)| *w).sum();
-	let threshold = total - (total.saturating_sub(1)) / 3;
-	let (mut weight, mut signers) = (0u64, Vec::new());
-	for signed in &j.commit.precommits {
-		let Some(pos) = authorities.iter().position(|(id, _)| *id == signed.id) else {
-			return Err("a precommit by a key outside the authority set".into());
-		};
-		if signers.contains(&pos) {
-			return Err("two precommits by the same authority".into());
-		}
-		let message = finality_grandpa::Message::Precommit(signed.precommit.clone());
-		if !sp_consensus_grandpa::check_message_signature(
-			&message,
-			&signed.id,
-			&signed.signature,
-			j.round,
-			set_id,
-		)
-		.is_valid()
-		{
-			return Err(format!(
-				"bad ML-DSA-87 precommit signature of authority {pos}"
-			));
-		}
-		// The precommit's target must be the commit target or one of its descendants.
-		let mut h = signed.precommit.target_hash;
-		while h != target {
-			h = *ancestry
-				.get(&h)
-				.ok_or("a precommit target does not descend from the finalized block")?
-				.parent_hash();
-		}
-		weight += authorities[pos].1;
-		signers.push(pos);
-	}
-	if weight < threshold {
-		return Err(format!(
-			"precommits carry weight {weight}, below the threshold {threshold} of {total}"
-		));
-	}
-	Ok(signers)
-}
-
-fn read_proof(
-	root: H256,
-	nodes: &[Vec<u8>],
-	keys: &[Vec<u8>],
-) -> Result<Vec<Option<Vec<u8>>>, String> {
-	let proof = sp_trie::StorageProof::new(nodes.iter().cloned());
-	let map = sp_state_machine::read_proof_check::<BlakeTwo256, _>(root, proof, keys)
-		.map_err(|e| format!("state proof: {e:?}"))?;
-	Ok(keys.iter().map(|k| map.get(k).cloned().flatten()).collect())
-}
-
-/// Offline verification; the report says what is proven.
+/// Offline verification (`qv-proof`, the same code as the browser extension's
+/// proof viewer); the report says what is proven.
 pub fn verify(file: &QvBindFile, expected_set: Option<H256>) -> Result<Value, String> {
-	if file.magic != MAGIC || file.version != VERSION {
-		return Err("not a version-1 .qvbind file".into());
-	}
-	let b = &file.binding;
-	// 1. Both signatures.
-	binding::verify_classical(&b.address, &b.text(), &file.classical_signature)
-		.map_err(|e| format!("the address's classical signature does not verify: {e:?}"))?;
-	if !binding::verify_pq(&b.pq_public_key, &b.pq_message(), &file.pq_signature) {
-		return Err("the post-quantum signature does not verify".into());
-	}
-	// 2. Finality.
-	let set_hash = authorities_hash(file.set_id, &file.authorities);
-	if let Some(expected) = expected_set {
-		if expected != set_hash {
-			return Err(format!(
-				"authority set 0x{} is not the expected 0x{}",
-				hex::encode(set_hash),
-				hex::encode(expected)
-			));
-		}
-	}
-	let signers = verify_finality(
-		&file.header,
-		&file.justification,
-		file.set_id,
-		&file.authorities,
-	)?;
-	// 3. State at the finalized block. First the summary, to know how many records.
-	let first = read_proof(
-		file.header.state_root,
-		&file.state_proof,
-		&proven_keys(b.address, 0, &[]),
-	)?;
-	let info = first[0]
-		.as_ref()
-		.map(|v| AddressInfo::decode(&mut &v[..]))
-		.transpose()
-		.map_err(|e| e.to_string())?
-		.ok_or("the address has no bindings in the proven state")?;
-	let keys = proven_keys(b.address, info.count, &b.anchors);
-	let values = read_proof(file.header.state_root, &file.state_proof, &keys)?;
-	let records: Vec<BindingRecord> = values[1..1 + info.count as usize]
-		.iter()
-		.map(|v| {
-			v.as_ref()
-				.ok_or("a record is missing from the proof")
-				.and_then(|v| BindingRecord::decode(&mut &v[..]).map_err(|_| "undecodable record"))
-		})
-		.collect::<Result<_, _>>()?;
-	let record = records
-		.get(file.index as usize)
-		.ok_or("no such binding index")?;
-	if record.pq_key_id != b.pq_key_id()
-		|| !record.classical
-		|| record.anchors != b.anchors.to_vec()
-	{
-		return Err("the recorded binding is not this binding (key, kind or anchors differ)".into());
-	}
-	if record.block > *file.header.number() {
-		return Err("the record is newer than the finalized block".into());
-	}
-	// Anchors: each checkpoint recorded with the claimed MMR root.
-	let mut anchors = Vec::new();
-	for ((source, height, root), value) in b.anchors.iter().zip(&values[1 + info.count as usize..])
-	{
-		let v = value.as_ref().ok_or(format!(
-			"anchor {} #{height} is not recorded",
-			binding::source_name(*source)
-		))?;
-		let recorded = match source {
-			1 => pallet_checkpoints::Checkpoint::decode(&mut &v[..]).map(|c| c.mmr_root),
-			2 => pallet_checkpoints::EthCheckpoint::decode(&mut &v[..]).map(|c| c.mmr_root),
-			_ => pallet_checkpoints::sol::SolCheckpoint::decode(&mut &v[..]).map(|c| c.mmr_root),
-		}
-		.map_err(|e| e.to_string())?;
-		if recorded != *root {
-			return Err(format!(
-				"anchor {} #{height}: MMR root differs",
-				binding::source_name(*source)
-			));
-		}
-		anchors.push(
-			json!({"source": binding::source_name(*source), "height": height,
-			"mmr_root": format!("0x{}", hex::encode(root))}),
-		);
-	}
+	verify_bytes(&file.encode(), expected_set)
+}
+
+/// Verify a file's bytes.
+pub fn verify_bytes(bytes: &[u8], expected_set: Option<H256>) -> Result<Value, String> {
+	qv_proof::verify_bytes(bytes, expected_set).map(|r| report_json(&r))
+}
+
+fn report_json(r: &qv_proof::Report) -> Value {
+	let b = &r.binding;
 	let status = |s: &Status| match s {
 		Status::Active => "active".to_string(),
 		Status::Rotated { to } => format!("rotated to #{to}"),
 		Status::Revoked => "revoked".to_string(),
 	};
-	let mut active: Vec<H256> = records
+	let anchors: Vec<Value> = b
+		.anchors
 		.iter()
-		.filter(|r| r.status == Status::Active)
-		.map(|r| r.pq_key_id)
+		.map(|(source, height, root)| {
+			json!({"source": binding::source_name(*source), "height": height,
+			"mmr_root": format!("0x{}", hex::encode(root))})
+		})
 		.collect();
-	active.sort();
-	active.dedup();
 	let anchor_text: Vec<String> = b
 		.anchors
 		.iter()
 		.map(|(s, h, _)| format!("{} #{h}", binding::source_name(*s)))
 		.collect();
-	Ok(json!({
+	json!({
 		"valid": true,
 		"statement": format!(
 			"The holder of the {} key of {} and the holder of post-quantum key 0x{} signed this binding; \
 			 Quantum Vault recorded it in block #{} (not before {}), and block #{} finalizes that record.",
-			b.address.chain().name(), b.address.to_text(), hex::encode(b.pq_key_id()), record.block,
+			b.address.chain().name(), b.address.to_text(), hex::encode(b.pq_key_id()), r.record.block,
 			if anchor_text.is_empty() { "no anchor".to_string() } else { anchor_text.join(", ") },
-			file.header.number(),
+			r.finalized_block,
 		),
 		"address": b.address.to_text(),
 		"chain": b.address.chain().name(),
-		"binding_index": file.index,
+		"binding_index": r.index,
 		"pq_key_id": format!("0x{}", hex::encode(b.pq_key_id())),
 		"signatures": format!("{} classical + ML-DSA-87 + SLH-DSA-SHAKE-128s (all verified)",
-			match file.classical_signature {
+			match r.classical_signature {
 				ClassicalSignature::Bip137(_) => "BIP-137",
 				ClassicalSignature::Eip191(_) => "EIP-191",
 				ClassicalSignature::Ed25519(_) => "Ed25519",
 			}),
-		"recorded_in_block": record.block,
-		"recorded_at_ms": record.timestamp_ms,
+		"recorded_in_block": r.record.block,
+		"recorded_at_ms": r.record.timestamp_ms,
 		"anchors": anchors,
-		"finalized_block": *file.header.number(),
-		"finalized_hash": format!("0x{}", hex::encode(file.header.hash())),
+		"finalized_block": r.finalized_block,
+		"finalized_hash": format!("0x{}", hex::encode(r.finalized_hash)),
 		"grandpa": {
-			"set_id": file.set_id,
-			"set_hash": format!("0x{}", hex::encode(set_hash)),
-			"authorities": file.authorities.len(),
-			"signers": signers,
+			"set_id": r.set_id,
+			"set_hash": format!("0x{}", hex::encode(r.set_hash)),
+			"authorities": r.authorities,
+			"signers": r.signers,
 			"signatures": "ML-DSA-87 precommits, >= 2/3 of the set (verified)",
 		},
-		"status_at_finalized_block": status(&record.status),
-		"address_records": records.iter().enumerate().map(|(i, r)| json!({
-			"index": i, "pq_key_id": format!("0x{}", hex::encode(r.pq_key_id)), "status": status(&r.status),
-			"block": r.block, "classical": r.classical, "rotated_from": r.rotated_from,
+		"status_at_finalized_block": status(&r.record.status),
+		"address_records": r.records.iter().enumerate().map(|(i, rec)| json!({
+			"index": i, "pq_key_id": format!("0x{}", hex::encode(rec.pq_key_id)), "status": status(&rec.status),
+			"block": rec.block, "classical": rec.classical, "rotated_from": rec.rotated_from,
 		})).collect::<Vec<_>>(),
-		"disputed_at_finalized_block": active.len() > 1,
-		"disputed_ever": info.disputed,
-	}))
-}
-
-/// Verify a file's bytes.
-pub fn verify_bytes(bytes: &[u8], expected_set: Option<H256>) -> Result<Value, String> {
-	let f = QvBindFile::decode(&mut &bytes[..]).map_err(|e| format!("not a .qvbind file: {e}"))?;
-	verify(&f, expected_set)
+		"disputed_at_finalized_block": r.disputed_now(),
+		"disputed_ever": r.address_info.disputed,
+	})
 }
 
 /// `sc_consensus_grandpa::FinalityProof`, as `grandpa_proveFinality` encodes it.
@@ -438,7 +278,7 @@ mod tests {
 	use frame_support::assert_ok;
 	use pallet_key_binding::binding::VERSION as BINDING_VERSION;
 	use qv_runtime::{
-		KeyBinding, RuntimeGenesisConfig, RuntimeOrigin, System, genesis_config_presets,
+		KeyBinding, Runtime, RuntimeGenesisConfig, RuntimeOrigin, System, genesis_config_presets,
 	};
 	use qv_wallet_core::{BtcKind, Chain, PqWallet, SourceWallet};
 	use sp_core::Pair as _;
@@ -557,11 +397,107 @@ mod tests {
 		(file, pq)
 	}
 
+
+	/// The storage keys the bundle proves, from the runtime's own storage types.
+	fn runtime_proven_keys(address: Address, count: u32, anchors: &[binding::Anchor]) -> Vec<Vec<u8>> {
+		let mut keys = vec![pallet_key_binding::Addresses::<Runtime>::hashed_key_for(address)];
+		keys.extend((0..count).map(|i| pallet_key_binding::Bindings::<Runtime>::hashed_key_for(address, i)));
+		for (source, height, _) in anchors {
+			keys.push(match source {
+				1 => pallet_checkpoints::Checkpoints::<Runtime>::hashed_key_for(*height as u32),
+				2 => pallet_checkpoints::EthCheckpoints::<Runtime>::hashed_key_for(height),
+				_ => pallet_checkpoints::SolCheckpoints::<Runtime>::hashed_key_for(height),
+			});
+		}
+		keys
+	}
+
+	#[test]
+	fn qv_proof_mirrors_match_the_runtime() {
+		// Storage keys.
+		let anchors = [(1u8, 980_260u64, H256::zero()), (2, 15_875_328, H256::zero()), (3, 481_766_250, H256::zero())];
+		for a in [
+			Address::BtcP2wpkh([1; 20]),
+			Address::BtcP2pkh([2; 20]),
+			Address::Eth([3; 20]),
+			Address::Sol([4; 32]),
+		] {
+			for count in [0, 1, 5] {
+				assert_eq!(proven_keys(a, count, &anchors), runtime_proven_keys(a, count, &anchors));
+			}
+		}
+		// Header with every digest kind: same encoding, same hash.
+		let logs = vec![
+			sp_runtime::DigestItem::PreRuntime(*b"aura", vec![1, 2, 3]),
+			sp_runtime::DigestItem::Consensus(*b"FRNK", vec![4; 40]),
+			sp_runtime::DigestItem::Other(vec![5; 3]),
+			sp_runtime::DigestItem::RuntimeEnvironmentUpdated,
+			sp_runtime::DigestItem::Seal(*b"aura", vec![6; 4628]),
+		];
+		let h = Header::new(70_000, H256::repeat_byte(1), H256::repeat_byte(2), H256::repeat_byte(3), sp_runtime::Digest { logs });
+		let ours = qv_proof::Header::decode(&mut &h.encode()[..]).unwrap();
+		assert_eq!(ours.encode(), h.encode());
+		assert_eq!(ours.hash(), h.hash());
+		// Checkpoint records: the MMR root is read at the right place.
+		let btc = pallet_checkpoints::Checkpoint {
+			height: 980_260,
+			block_hash: H256::repeat_byte(7),
+			mmr_root: H256::repeat_byte(8),
+			mmr_size: 9,
+			observed_at_block: 10,
+			observed_at_ms: 11,
+			observed_parent_hash: H256::repeat_byte(12),
+		};
+		assert_eq!(qv_proof::checkpoint_mmr_root(1, &btc.encode()).unwrap(), btc.mmr_root);
+		let eth = pallet_checkpoints::EthCheckpoint {
+			finalized: pallet_checkpoints::eth::Finalized {
+				slot: 1,
+				beacon_root: H256::repeat_byte(2),
+				block_number: 3,
+				block_hash: H256::repeat_byte(4),
+				state_root: H256::repeat_byte(5),
+				timestamp: 6,
+			},
+			mmr_root: H256::repeat_byte(13),
+			mmr_size: 14,
+			observed_at_block: 15,
+			observed_at_ms: 16,
+			observed_parent_hash: H256::repeat_byte(17),
+		};
+		assert_eq!(qv_proof::checkpoint_mmr_root(2, &eth.encode()).unwrap(), eth.mmr_root);
+		for verification in [
+			pallet_checkpoints::sol::Verification::Attested { set_id: 3, signers: 4 },
+			pallet_checkpoints::sol::Verification::Certified,
+		] {
+			let sol = pallet_checkpoints::sol::SolCheckpoint {
+				target_slot: 1,
+				slot: 2,
+				parent_slot: 3,
+				block_height: 4,
+				blockhash: H256::repeat_byte(5),
+				previous_blockhash: H256::repeat_byte(6),
+				block_time: -7,
+				verification,
+				mmr_root: H256::repeat_byte(18),
+				mmr_size: 19,
+				observed_at_block: 20,
+				observed_at_ms: 21,
+				observed_parent_hash: H256::repeat_byte(22),
+			};
+			assert_eq!(qv_proof::checkpoint_mmr_root(3, &sol.encode()).unwrap(), sol.mmr_root);
+		}
+	}
+
 	#[test]
 	fn a_bundle_verifies_offline() {
 		let (f, pq) = bundle(&["//Alice", "//Charlie", "//Dave"]);
 		let bytes = f.encode();
 		println!(".qvbind: {} bytes", bytes.len());
+		// qv-proof reads the same file, justification included, byte for byte.
+		let mirrored = qv_proof::QvBindFile::decode(&mut &bytes[..]).unwrap();
+		assert_eq!(mirrored.encode(), bytes);
+		let j = qv_proof::Justification::decode(&mut &f.justification[..]).unwrap();
+		assert_eq!(j.encode(), f.justification);
 		let r = verify_bytes(&bytes, None).unwrap();
 		assert_eq!(r["valid"], true);
 		assert_eq!(r["address"], "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu");
