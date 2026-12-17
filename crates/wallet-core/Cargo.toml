@@ -1,7 +1,7 @@
 [package]
 name = "qv-wallet-core"
 version = "0.1.0"
-description = "Quantum Vault wallet core (M4): BIP-39/32 and SLIP-10 import of Bitcoin, Ethereum and Solana seeds, standard message signing, independent post-quantum binding keys"
+description = "Quantum Vault wallet core (M4): BIP-39/32 and SLIP-10 import of Bitcoin, Ethereum and Solana seeds, standard message signing, independent post-quantum binding keys; builds for wasm32 (browser extension)"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -12,7 +12,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
-pallet-key-binding = { path = "../../pallets/key-binding" }
+qv-binding = { workspace = true, features = ["std", "pure"] }
 qv-pq-crypto = { path = "../pq-crypto" }
 bip39 = { version = "3.0", features = ["std", "zeroize"] }
 k256 = { version = "0.13", features = ["ecdsa", "arithmetic"] }
@@ -23,5 +23,8 @@ getrandom = "0.2"
 zeroize = "1"
 bs58 = "0.5"
 hex = "0.4"
-sp-core = { workspace = true, default-features = true }
-sp-io = { workspace = true, default-features = true }
+base64 = "0.22"
+
+# Browser builds: OS randomness through `crypto.getRandomValues`.
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+getrandom = { version = "0.2", features = ["js"] }

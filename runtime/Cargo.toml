@@ -71,6 +71,7 @@ sp-io = { workspace = true, default-features = true }
 serde_json = { workspace = true, default-features = true }
 hex = "0.4"
 qv-wallet-core = { path = "../crates/wallet-core" }
+qv-tx = { workspace = true, features = ["std"] }
 
 [build-dependencies]
 substrate-wasm-builder = { optional = true, workspace = true, default-features = true }

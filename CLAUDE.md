@@ -21,6 +21,8 @@ cargo clippy -p qv-pq-crypto --all-targets -- -D warnings   # must be clean
 cargo fmt --check -p qv-pq-crypto -p qv-pq-substrate        # runtime/node keep upstream tab style
 cargo build --release -p qv-node             # needs rust-src + wasm32 target
 cargo build -p qv-pq-crypto --no-default-features --target wasm32-unknown-unknown
+cargo build -p qv-binding -p qv-tx -p qv-wallet-core --target wasm32-unknown-unknown  # wallet core for the browser
+SKIP_WASM_BUILD=1 cargo test -p qv-runtime --test qv_tx   # wallet transactions byte-identical to the runtime's
 cargo run --release -p qv-pq-crypto --example sizes_and_timing
 python3 tools/derive_reference.py "<mnemonic>" "<passphrase>" "//path" 0x01
 ```
@@ -84,6 +86,14 @@ python3 tools/derive_reference.py "<mnemonic>" "<passphrase>" "//path" 0x01
     settlement, it does not move it. Header fixtures must be real mainnet data,
     verified by the tests (hash, proof of work, linkage) and cross-checked on a
     second explorer.
+19. **Wallets and chain share one format.** The binding text, address encodings
+    and message hashes live in `qv-binding`; the pallet verifies with the host
+    functions, wallets with `qv_binding::pure`. `pallets/key-binding/tests/host_vs_pure.rs`
+    must keep both verifiers in agreement, and `runtime/tests/qv_tx.rs` keeps
+    `qv-tx` byte-identical to the runtime's extrinsics. A runtime change to a
+    pallet index, a call, the transaction extension or `transaction_version`
+    needs the matching `qv-tx` change (and a new `TRANSACTION_VERSION`). Neither
+    crate may depend on `sp-io` (they must build for wasm32 in a browser).
 
 ## Layout
 
@@ -111,8 +121,10 @@ node/src/sol_rpc.rs              Solana RPC providers + agreement (`--solana-rpc
 pallets/checkpoints/src/monitor.rs  monitoring snapshot (runtime API `monitoring`) + health rules
 node/src/monitoring.rs           `qv_*` Prometheus metrics task + `qv-node checkpoints health`
 docker/monitoring/               Prometheus config, alert rules, Grafana provisioning + dashboard
-pallets/key-binding/             M4 key bindings (binding.rs: text, encodings, signature checks; no_std)
-crates/wallet-core/              qv-wallet-core: BIP-39/32, SLIP-10, message signing, independent PQ key
+pallets/key-binding/             M4 key bindings (binding.rs: re-exports qv-binding + host-function verifier)
+crates/binding/                  qv-binding: binding format, encodings, hashes, checks (no_std, no sp-io; `pure` verifier)
+crates/tx/                       qv-tx: wallet extrinsics without the runtime (golden test runtime/tests/qv_tx.rs)
+crates/wallet-core/              qv-wallet-core: BIP-39/32, SLIP-10, message signing, independent PQ key (builds for wasm32)
 wallet/                          qv-wallet binary (bind, prepare/sign/submit, rotate, revoke, show, export-proof/verify-proof)
 runtime/src/dev_attestation_keys.rs  precomputed dev dual keys (checked by runtime/tests/checkpoints.rs)
 crates/pq-substrate/src/keystore.rs    QvKeystore (LocalKeystore wrapper for ML-DSA keys)

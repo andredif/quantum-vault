@@ -1,0 +1,21 @@
+[package]
+name = "qv-tx"
+version = "0.1.0"
+description = "Quantum Vault transactions for wallets: SCALE encoding of the calls the wallets send, the transaction extension and ML-DSA signed extrinsics, without the runtime (no_std; checked byte for byte against qv-runtime)"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+codec = { features = ["derive"], workspace = true }
+qv-binding = { workspace = true }
+qv-pq-crypto = { workspace = true }
+
+[features]
+default = ["std"]
+std = ["codec/std", "qv-binding/std", "qv-pq-crypto/std"]

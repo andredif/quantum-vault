@@ -1,0 +1,48 @@
+[package]
+name = "qv-binding"
+version = "0.1.0"
+description = "Quantum Vault key-binding format (M4): binding text, address encodings, message hashes and signature checks, shared by pallet-key-binding and the wallets (no_std, no Substrate host functions)"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+codec = { features = ["derive", "max-encoded-len"], workspace = true }
+scale-info = { features = ["derive"], workspace = true }
+bounded-collections = { version = "0.3.2", default-features = false, features = ["scale-codec"] }
+primitive-types = { version = "0.13.1", default-features = false, features = ["codec", "scale-info"] }
+qv-pq-crypto = { workspace = true }
+blake2 = { workspace = true }
+sha2 = { version = "0.10", default-features = false }
+sha3 = { version = "0.10", default-features = false }
+ripemd = { version = "0.1", default-features = false }
+bs58 = { version = "0.5", default-features = false, features = ["alloc"] }
+# `pure` verifier (wallets, offline proof checks): the same libraries the
+# Substrate host functions use, so verdicts match the chain's.
+k256 = { version = "0.13", default-features = false, features = ["ecdsa", "arithmetic"], optional = true }
+ed25519-zebra = { version = "4.2", default-features = false, optional = true }
+
+[dev-dependencies]
+hex = "0.4"
+
+[features]
+default = ["std", "pure"]
+std = [
+	"codec/std",
+	"scale-info/std",
+	"bounded-collections/std",
+	"primitive-types/std",
+	"qv-pq-crypto/std",
+	"sha2/std",
+	"sha3/std",
+	"ripemd/std",
+	"bs58/std",
+	"k256?/std",
+	"ed25519-zebra?/std",
+]
+pure = ["dep:k256", "dep:ed25519-zebra"]

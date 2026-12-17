@@ -7292,13 +7292,14 @@ dependencies = [
 name = "pallet-key-binding"
 version = "0.1.0"
 dependencies = [
- "bs58",
+ "ed25519-dalek",
  "frame-support",
  "frame-system",
+ "k256",
  "parity-scale-codec",
+ "qv-binding",
  "qv-pq-substrate",
  "qv-wallet-core",
- "ripemd",
  "scale-info",
  "sp-api",
  "sp-core",
@@ -8789,6 +8790,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "qv-binding"
+version = "0.1.0"
+dependencies = [
+ "blake2 0.11.0",
+ "bounded-collections",
+ "bs58",
+ "ed25519-zebra",
+ "hex",
+ "k256",
+ "parity-scale-codec",
+ "primitive-types",
+ "qv-pq-crypto",
+ "ripemd",
+ "scale-info",
+ "sha2 0.10.9",
+ "sha3 0.10.9",
+]
+
+[[package]]
 name = "qv-node"
 version = "0.0.0"
 dependencies = [
@@ -8932,6 +8952,7 @@ dependencies = [
  "pallet-transaction-payment-rpc-runtime-api",
  "parity-scale-codec",
  "qv-pq-substrate",
+ "qv-tx",
  "qv-wallet-core",
  "scale-info",
  "serde_json",
@@ -8952,6 +8973,15 @@ dependencies = [
  "sp-version",
  "sp-weights",
  "substrate-wasm-builder",
+]
+
+[[package]]
+name = "qv-tx"
+version = "0.1.0"
+dependencies = [
+ "parity-scale-codec",
+ "qv-binding",
+ "qv-pq-crypto",
 ]
 
 [[package]]
@@ -8992,6 +9022,7 @@ dependencies = [
 name = "qv-wallet-core"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "bip39 3.0.0",
  "bs58",
  "ed25519-dalek",
@@ -8999,11 +9030,9 @@ dependencies = [
  "hex",
  "hmac 0.12.1",
  "k256",
- "pallet-key-binding",
+ "qv-binding",
  "qv-pq-crypto",
  "sha2 0.10.9",
- "sp-core",
- "sp-io",
  "zeroize",
 ]
 

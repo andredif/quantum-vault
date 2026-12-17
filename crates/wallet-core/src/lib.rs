@@ -11,7 +11,7 @@
 
 use hmac::{Hmac, Mac};
 use k256::ecdsa::SigningKey;
-use pallet_key_binding::binding::{self, Address, ClassicalSignature};
+use qv_binding::{self as binding, Address, ClassicalSignature};
 use qv_pq_crypto::{
 	context,
 	derive::SecretRoot,
@@ -21,7 +21,7 @@ use qv_pq_crypto::{
 use sha2::Sha512;
 use zeroize::Zeroizing;
 
-pub use pallet_key_binding::binding::Chain;
+pub use qv_binding::{Chain, H256};
 
 /// Hard junction of the binding key under its mnemonic.
 pub const PQ_JUNCTION: &[u8] = b"quantum-vault/v1/binding-key";
@@ -183,7 +183,7 @@ impl SourceWallet {
 			Chain::Ethereum => {
 				let k = bip32_secp256k1(self.seed.as_ref(), &path)?;
 				let xy = k.verifying_key().to_encoded_point(false);
-				let h = sp_io::hashing::keccak_256(&xy.as_bytes()[1..]);
+				let h = binding::keccak_256(&xy.as_bytes()[1..]);
 				let mut a = [0u8; 20];
 				a.copy_from_slice(&h[12..]);
 				(Address::Eth(a), ClassicalKey::Secp256k1(k))
@@ -227,7 +227,7 @@ impl PqWallet {
 	}
 
 	/// Key identifier shown in the binding text (BLAKE2-256 of the public key).
-	pub fn key_id(&self) -> sp_core::H256 {
+	pub fn key_id(&self) -> H256 {
 		binding::key_id(&self.public_bytes())
 	}
 
@@ -259,6 +259,43 @@ pub fn parse_address(s: &str) -> Result<Address, String> {
 		},
 		32 => Ok(Address::Sol(raw.try_into().expect("32 bytes"))),
 		_ => Err(format!("unsupported address {s} (P2WPKH, P2PKH, Ethereum or Solana)")),
+	}
+}
+
+/// Parse a classical signature as wallets print it (base64 BIP-137, `0x` hex
+/// EIP-191, base58 or hex Ed25519), tolerating console quoting.
+pub fn parse_external_signature(address: &Address, s: &str) -> Result<ClassicalSignature, String> {
+	use base64::Engine;
+	// Tolerate what consoles print around a value: quotes, spaces, a trailing ';'.
+	let s = s.trim().trim_end_matches(';').trim().trim_matches(|c| c == '"' || c == '\'' || c == '`').trim();
+	let hex_of = |s: &str, bytes: usize| -> Result<Vec<u8>, String> {
+		let h = s.strip_prefix("0x").unwrap_or(s);
+		if h.len() != bytes * 2 {
+			return Err(format!(
+				"expected {} hex characters after 0x, got {} (pasted twice, or another value?)",
+				bytes * 2,
+				h.len()
+			))
+		}
+		hex::decode(h).map_err(|e| e.to_string())
+	};
+	match address {
+		Address::BtcP2wpkh(_) | Address::BtcP2pkh(_) => {
+			let b = base64::engine::general_purpose::STANDARD.decode(s).map_err(|e| format!("base64: {e}"))?;
+			Ok(ClassicalSignature::Bip137(b.try_into().map_err(|_| "BIP-137 signatures are 65 bytes")?))
+		},
+		Address::Eth(_) => {
+			let b = hex_of(s, 65)?;
+			Ok(ClassicalSignature::Eip191(b.try_into().map_err(|_| "EIP-191 signatures are 65 bytes")?))
+		},
+		Address::Sol(_) => {
+			let b = if s.starts_with("0x") {
+				hex_of(s, 64)?
+			} else {
+				bs58::decode(s).into_vec().map_err(|e| e.to_string())?
+			};
+			Ok(ClassicalSignature::Ed25519(b.try_into().map_err(|_| "Ed25519 signatures are 64 bytes")?))
+		},
 	}
 }
 
@@ -346,10 +383,10 @@ mod tests {
 		] {
 			let acc = w.account(c, k, 0).unwrap();
 			let sig = acc.sign(text).unwrap();
-			assert_eq!(binding::verify_classical(&acc.address, text, &sig), Ok(()), "{c:?} {k:?}");
-			assert!(binding::verify_classical(&acc.address, "another text", &sig).is_err());
+			assert_eq!(binding::pure::verify_classical(&acc.address, text, &sig), Ok(()), "{c:?} {k:?}");
+			assert!(binding::pure::verify_classical(&acc.address, "another text", &sig).is_err());
 			let other = w.account(c, k, 1).unwrap().address;
-			assert!(binding::verify_classical(&other, text, &sig).is_err());
+			assert!(binding::pure::verify_classical(&other, text, &sig).is_err());
 		}
 	}
 
@@ -364,7 +401,25 @@ mod tests {
 		.unwrap()
 		.try_into()
 		.unwrap();
-		assert_eq!(binding::verify_classical(&a, "Some data", &ClassicalSignature::Eip191(sig)), Ok(()));
+		assert_eq!(binding::pure::verify_classical(&a, "Some data", &ClassicalSignature::Eip191(sig)), Ok(()));
+	}
+
+	#[test]
+	fn external_signatures_parse_in_wallet_formats() {
+		use base64::Engine;
+		let btc = parse_address("bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu").unwrap();
+		let b64 = base64::engine::general_purpose::STANDARD.encode([39u8; 65]);
+		assert!(matches!(parse_external_signature(&btc, &b64), Ok(ClassicalSignature::Bip137(_))));
+		let eth = parse_address("0x9858EfFD232B4033E47d90003D41EC34EcaEda94").unwrap();
+		assert!(matches!(parse_external_signature(&eth, &format!("0x{}", "11".repeat(65))), Ok(ClassicalSignature::Eip191(_))));
+		let sol = parse_address("HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk").unwrap();
+		let s58 = bs58::encode([5u8; 64]).into_string();
+		assert!(matches!(parse_external_signature(&sol, &s58), Ok(ClassicalSignature::Ed25519(_))));
+		assert!(parse_external_signature(&eth, "0x1234").is_err());
+		// As a browser console prints it, with quotes; and pasted twice.
+		let sig = format!("0x{}", "ab".repeat(65));
+		assert!(matches!(parse_external_signature(&eth, &format!("'{sig}'")), Ok(ClassicalSignature::Eip191(_))));
+		assert!(parse_external_signature(&eth, &format!("{sig}{sig}")).unwrap_err().contains("pasted twice"));
 	}
 
 	#[test]
@@ -390,16 +445,16 @@ mod tests {
 		let pq = PqWallet::from_mnemonic(&PqWallet::generate_mnemonic().unwrap(), "").unwrap();
 		let b = binding::Binding {
 			version: binding::VERSION,
-			qv_genesis: sp_core::H256::repeat_byte(7),
+			qv_genesis: H256::repeat_byte(7),
 			address: acc.address,
 			pq_public_key: pq.public_bytes().try_into().unwrap(),
 			nonce: 0,
-			anchors: vec![(1, 980_260, sp_core::H256::repeat_byte(1))].try_into().unwrap(),
+			anchors: vec![(1, 980_260, H256::repeat_byte(1))].try_into().unwrap(),
 		};
 		let text = b.text();
 		assert!(text.contains("address: bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"), "{text}");
 		assert!(text.contains("anchors: bitcoin 980260 0x0101"), "{text}");
-		assert_eq!(binding::verify_classical(&b.address, &text, &acc.sign(&text).unwrap()), Ok(()));
-		assert!(binding::verify_pq(&pq.public_bytes(), &b.pq_message(), &pq.sign(&b.pq_message()).unwrap()));
+		assert_eq!(binding::pure::verify_classical(&b.address, &text, &acc.sign(&text).unwrap()), Ok(()));
+		assert!(binding::pure::verify_pq(&pq.public_bytes(), &b.pq_message(), &pq.sign(&b.pq_message()).unwrap()));
 	}
 }

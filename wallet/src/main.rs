@@ -19,7 +19,7 @@ use pallet_key_binding::{
 	binding::{self, Address, Binding, ClassicalSignature},
 	AddressInfo, BindingRecord, Status,
 };
-use qv_wallet_core::{parse_address, BtcKind, Chain, PqWallet, SourceWallet};
+use qv_wallet_core::{parse_address, parse_external_signature as parse_external, BtcKind, Chain, PqWallet, SourceWallet};
 use serde_json::{json, Value};
 use std::io::{BufRead, IsTerminal};
 use zeroize::Zeroizing;
@@ -279,42 +279,6 @@ fn request_json(b: &Binding) -> Value {
 		"binding": format!("0x{}", hex::encode(b.encode())),
 		"text": b.text(),
 	})
-}
-
-/// Parse a classical signature as wallets print it.
-fn parse_external(address: &Address, s: &str) -> Result<ClassicalSignature, String> {
-	use base64::Engine;
-	// Tolerate what consoles print around a value: quotes, spaces, a trailing ';'.
-	let s = s.trim().trim_end_matches(';').trim().trim_matches(|c| c == '"' || c == '\'' || c == '`').trim();
-	let hex_of = |s: &str, bytes: usize| -> Result<Vec<u8>, String> {
-		let h = s.strip_prefix("0x").unwrap_or(s);
-		if h.len() != bytes * 2 {
-			return Err(format!(
-				"expected {} hex characters after 0x, got {} (pasted twice, or another value?)",
-				bytes * 2,
-				h.len()
-			))
-		}
-		hex::decode(h).map_err(|e| e.to_string())
-	};
-	match address {
-		Address::BtcP2wpkh(_) | Address::BtcP2pkh(_) => {
-			let b = base64::engine::general_purpose::STANDARD.decode(s).map_err(|e| format!("base64: {e}"))?;
-			Ok(ClassicalSignature::Bip137(b.try_into().map_err(|_| "BIP-137 signatures are 65 bytes")?))
-		},
-		Address::Eth(_) => {
-			let b = hex_of(s, 65)?;
-			Ok(ClassicalSignature::Eip191(b.try_into().map_err(|_| "EIP-191 signatures are 65 bytes")?))
-		},
-		Address::Sol(_) => {
-			let b = if s.starts_with("0x") {
-				hex_of(s, 64)?
-			} else {
-				bs58::decode(s).into_vec().map_err(|e| e.to_string())?
-			};
-			Ok(ClassicalSignature::Ed25519(b.try_into().map_err(|_| "Ed25519 signatures are 64 bytes")?))
-		},
-	}
 }
 
 fn sign_request(
@@ -593,21 +557,4 @@ fn main() {
 mod tests {
 	use super::*;
 
-	#[test]
-	fn external_signatures_parse_in_wallet_formats() {
-		use base64::Engine;
-		let btc = parse_address("bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu").unwrap();
-		let b64 = base64::engine::general_purpose::STANDARD.encode([39u8; 65]);
-		assert!(matches!(parse_external(&btc, &b64), Ok(ClassicalSignature::Bip137(_))));
-		let eth = parse_address("0x9858EfFD232B4033E47d90003D41EC34EcaEda94").unwrap();
-		assert!(matches!(parse_external(&eth, &format!("0x{}", "11".repeat(65))), Ok(ClassicalSignature::Eip191(_))));
-		let sol = parse_address("HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk").unwrap();
-		let s58 = bs58::encode([5u8; 64]).into_string();
-		assert!(matches!(parse_external(&sol, &s58), Ok(ClassicalSignature::Ed25519(_))));
-		assert!(parse_external(&eth, "0x1234").is_err());
-		// As a browser console prints it, with quotes; and pasted twice.
-		let sig = format!("0x{}", "ab".repeat(65));
-		assert!(matches!(parse_external(&eth, &format!("'{sig}'")), Ok(ClassicalSignature::Eip191(_))));
-		assert!(parse_external(&eth, &format!("{sig}{sig}")).unwrap_err().contains("pasted twice"));
-	}
 }

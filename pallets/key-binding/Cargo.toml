@@ -21,11 +21,13 @@ sp-core = { workspace = true }
 sp-io = { workspace = true }
 sp-runtime = { workspace = true }
 qv-pq-substrate = { workspace = true }
-bs58 = { version = "0.5", default-features = false, features = ["alloc"] }
-ripemd = { version = "0.1", default-features = false }
+qv-binding = { workspace = true }
 
 [dev-dependencies]
 qv-wallet-core = { path = "../../crates/wallet-core" }
+qv-binding = { workspace = true, features = ["std", "pure"] }
+k256 = { version = "0.13", features = ["ecdsa", "arithmetic"] }
+ed25519-dalek = "2.2"
 
 [features]
 default = ["std"]
@@ -39,8 +41,7 @@ std = [
 	"sp-io/std",
 	"sp-runtime/std",
 	"qv-pq-substrate/std",
-	"bs58/std",
-	"ripemd/std",
+	"qv-binding/std",
 ]
 runtime-benchmarks = [
 	"frame-support/runtime-benchmarks",
