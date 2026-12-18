@@ -14,11 +14,16 @@
 //! The only trust input is the authority set: pin it with [`authorities_hash`].
 //! No runtime and no host functions: header, justification and checkpoint
 //! layouts are mirrored here and checked against the runtime's own types by the
-//! CLI's tests (`wallet/src/proof.rs`).
+//! CLI's tests (`wallet/src/proof.rs`). [`export`] assembles bundles from a
+//! node's answers.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
 extern crate alloc;
+
+pub mod export;
+
+pub use export::{assemble, find_bind, BindCall, Finality, FinalityProof};
 
 use alloc::{
 	collections::BTreeMap,

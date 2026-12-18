@@ -145,6 +145,67 @@ fn transaction_version_and_layout_match_the_runtime() {
 	}
 }
 
+#[test]
+fn decoder_reads_the_runtime_extrinsics() {
+	use qv_tx::{decode_extrinsic, Decoded, Extrinsic};
+	let base = TxParams {
+		nonce: 0,
+		tip: 0,
+		era: Era::Immortal,
+		era_block_hash: H256::repeat_byte(0xaa),
+		genesis: H256::repeat_byte(0xaa),
+		spec_version: qv_runtime::VERSION.spec_version,
+		transaction_version: qv_runtime::VERSION.transaction_version,
+	};
+	let variants = [
+		base.clone(),
+		TxParams { nonce: 1_000_000, tip: 5, ..base.clone() },
+		TxParams { era: Era::mortal(64, 1_234), era_block_hash: H256::repeat_byte(0xbb), nonce: 63, ..base.clone() },
+		TxParams { era: Era::mortal(65_536, 9_999_999), era_block_hash: H256::repeat_byte(0xcc), ..base.clone() },
+	];
+	for call in calls() {
+		for p in &variants {
+			let (_, xt) = runtime_extrinsic("Bob", &call, p);
+			let Extrinsic::Signed(s) = decode_extrinsic(&xt).expect("decodes") else { panic!("signed") };
+			assert_eq!(s.call, Decoded::Known(call.clone()));
+			assert_eq!((s.nonce, s.tip, s.era, s.metadata_hash_mode), (p.nonce, p.tip, p.era, 0));
+			assert_eq!(s.signer, <[u8; 32]>::from(dev::account("Bob")));
+			assert!(s.verify(p), "{p:?}");
+			assert!(!s.verify(&TxParams { spec_version: p.spec_version + 1, ..p.clone() }));
+		}
+	}
+	// Inherents and calls the wallets do not send: by index, bytes kept.
+	let others = [
+		RuntimeCall::Timestamp(pallet_timestamp::Call::set { now: 1_797_300_000_000 }),
+		RuntimeCall::System(frame_system::Call::remark { remark: vec![1, 2, 3] }),
+		RuntimeCall::Balances(pallet_balances::Call::transfer_allow_death {
+			dest: MultiAddress::Id(dev::account("Bob")),
+			value: 1,
+		}),
+		RuntimeCall::Balances(pallet_balances::Call::transfer_keep_alive {
+			dest: MultiAddress::Index(()),
+			value: 1,
+		}),
+	];
+	for call in others {
+		let bare = UncheckedExtrinsic::new_bare(call.clone()).encode();
+		let enc = call.encode();
+		let expect = Decoded::Other { pallet: enc[0], call: enc[1], bytes: enc.clone() };
+		assert_eq!(decode_extrinsic(&bare).unwrap(), Extrinsic::Bare(expect.clone()), "{call:?}");
+		let ext = runtime_extension(generic::Era::Immortal, 3, 0);
+		let signed = UncheckedExtrinsic::new_signed(
+			call,
+			MultiAddress::Id(dev::account("Bob")),
+			QvSignature::sign_transaction(&dev::keypair("Bob"), b"x").unwrap(),
+			ext,
+		)
+		.encode();
+		let Extrinsic::Signed(s) = decode_extrinsic(&signed).unwrap() else { panic!("signed") };
+		assert_eq!(s.call, expect);
+		assert!(!s.verify(&base));
+	}
+}
+
 fn dev_ext() -> sp_io::TestExternalities {
 	let patch: serde_json::Value = serde_json::from_slice(
 		&genesis_config_presets::get_preset(&DEV_RUNTIME_PRESET.into()).expect("dev preset"),

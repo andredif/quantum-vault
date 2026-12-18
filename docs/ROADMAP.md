@@ -165,7 +165,12 @@ Design: [`docs/design/M4-key-bindings.md`](design/M4-key-bindings.md)
   - [x] Step 1: shared wallet crates without `sp-io`, building for wasm32: `qv-binding` (format + pure
         verifier, host-vs-pure tests), `qv-tx` (extrinsics, byte-identical to the runtime), `qv-proof`
         (offline `.qvbind` verification, now used by `qv-wallet verify-proof`)
-  - [ ] Steps 2–8 in the `quantum-wallet` repository
+  - [x] W2 step 6 (2026-12-18): `qv-tx` decodes extrinsics (signed: signer, extension, call; bare:
+        inherents by index; `SignedExtrinsic::verify`), golden test on every call, both eras and
+        the runtime's inherents; `qv-proof::export` assembles `.qvbind` bundles from a node's answers
+        (`find_bind`, finality proof / justification, header from RPC, `assemble` + verify), used by
+        `qv-wallet export-proof` and, in Wasm, by the Binding page
+  - [ ] Remaining wallet steps in the `quantum-wallet` repository (W2 §8)
 
 ## M5 — Ownership proofs and public testnet
 

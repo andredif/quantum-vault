@@ -513,7 +513,7 @@ fn run(cli: Cli) -> Result<(), String> {
 			let file = proof::export(&Node::new(&online.node), parse_address(&address)?, index)?;
 			let bytes = file.encode();
 			std::fs::write(&out, &bytes).map_err(|e| format!("{out}: {e}"))?;
-			let report = proof::verify(&file, None)?;
+			let report = proof::verify_bytes(&bytes, None)?;
 			println!("{}", serde_json::to_string_pretty(&report).unwrap());
 			eprintln!("wrote {out} ({} bytes)", bytes.len());
 			Ok(())

@@ -17,18 +17,26 @@
 use codec::{Decode, Encode};
 use pallet_key_binding::{
 	AddressInfo, BindingRecord, Status,
-	binding::{self, Address, Binding, ClassicalSignature},
+	binding::{self, Address, ClassicalSignature},
 };
+#[cfg(test)]
+use pallet_key_binding::binding::Binding;
+#[cfg(test)]
 use qv_runtime::Header;
 use serde_json::{Value, json};
-use sp_consensus_grandpa::{AuthorityList, GrandpaJustification};
+use sp_consensus_grandpa::AuthorityList;
+#[cfg(test)]
+use sp_consensus_grandpa::GrandpaJustification;
 use sp_core::H256;
-use sp_runtime::traits::Header as _;
 
+#[cfg(test)]
 pub const MAGIC: [u8; 4] = *b"QVBD";
+#[cfg(test)]
 pub const VERSION: u8 = 1;
 
-/// The bundle, SCALE-encoded in a `.qvbind` file.
+/// The bundle with the runtime's own types (tests: qv-proof's mirror must encode
+/// it byte for byte).
+#[cfg(test)]
 #[derive(Clone, Encode, Decode, Debug, PartialEq)]
 pub struct QvBindFile {
 	pub magic: [u8; 4],
@@ -47,6 +55,7 @@ pub struct QvBindFile {
 	pub state_proof: Vec<Vec<u8>>,
 }
 
+#[cfg(test)]
 /// Storage keys a bundle proves: address summary, every record, anchor checkpoints
 /// (`qv-proof`; checked against the runtime's `hashed_key_for` by the tests).
 pub fn proven_keys(address: Address, count: u32, anchors: &[binding::Anchor]) -> Vec<Vec<u8>> {
@@ -61,8 +70,8 @@ pub fn authorities_hash(set_id: u64, authorities: &AuthorityList) -> H256 {
 	qv_proof::authorities_hash(set_id, &list)
 }
 
-/// Offline verification (`qv-proof`, the same code as the browser extension's
-/// proof viewer); the report says what is proven.
+/// Offline verification of a runtime-typed bundle (tests).
+#[cfg(test)]
 pub fn verify(file: &QvBindFile, expected_set: Option<H256>) -> Result<Value, String> {
 	verify_bytes(&file.encode(), expected_set)
 }
@@ -133,81 +142,31 @@ fn report_json(r: &qv_proof::Report) -> Value {
 	})
 }
 
-/// `sc_consensus_grandpa::FinalityProof`, as `grandpa_proveFinality` encodes it.
-#[derive(Decode)]
-struct FinalityProof {
-	block: H256,
-	justification: Vec<u8>,
-	#[allow(dead_code)]
-	unknown_headers: Vec<Header>,
-}
-
-fn header_from_json(v: &Value) -> Result<Header, String> {
+fn header_from_json(v: &Value) -> Result<qv_proof::Header, String> {
 	use crate::node::bytes;
 	let h256 = |k: &str| bytes(&v[k]).map(|b| H256::from_slice(&b));
-	let number = u32::from_str_radix(
-		v["number"]
-			.as_str()
-			.ok_or("header number")?
-			.trim_start_matches("0x"),
-		16,
-	)
-	.map_err(|e| e.to_string())?;
-	let logs = v["digest"]["logs"]
-		.as_array()
-		.ok_or("header digest")?
-		.iter()
-		.map(|l| sp_runtime::DigestItem::decode(&mut &bytes(l)?[..]).map_err(|e| e.to_string()))
-		.collect::<Result<Vec<_>, String>>()?;
-	Ok(Header::new(
-		number,
-		h256("extrinsicsRoot")?,
-		h256("stateRoot")?,
-		h256("parentHash")?,
-		sp_runtime::Digest { logs },
-	))
+	let number = u32::from_str_radix(v["number"].as_str().ok_or("header number")?.trim_start_matches("0x"), 16)
+		.map_err(|e| e.to_string())?;
+	let logs = v["digest"]["logs"].as_array().ok_or("header digest")?.iter().map(bytes).collect::<Result<Vec<_>, _>>()?;
+	qv_proof::Header::from_rpc(h256("parentHash")?, number, h256("stateRoot")?, h256("extrinsicsRoot")?, &logs)
 }
 
-/// Build the bundle of binding `index` of `address` from a node.
-pub fn export(
-	node: &crate::node::Node,
-	address: Address,
-	index: u32,
-) -> Result<QvBindFile, String> {
+/// Build the bundle of binding `index` of `address` from a node: the RPC calls of
+/// `qv_proof::export` (the Binding page makes the same ones), then its assembly.
+pub fn export(node: &crate::node::Node, address: Address, index: u32) -> Result<qv_proof::QvBindFile, String> {
 	use crate::node::bytes;
 	let records: Vec<BindingRecord> = node.runtime_call("KeyBindingApi_bindings", address)?;
-	let record = records
-		.get(index as usize)
-		.ok_or(format!("{} has no binding #{index}", address.to_text()))?;
-	if !record.classical {
-		return Err(format!(
-			"binding #{index} comes from a rotation (signed by the previous post-quantum key only): \
-			 export the original binding #{} instead",
-			record.rotated_from.unwrap_or(0)
-		));
-	}
+	let record = qv_proof::export::exportable_record(&records, &address, index)?;
 	// 1. The bind extrinsic, in the block that recorded it.
 	let at = node.call("chain_getBlockHash", serde_json::json!([record.block]))?;
 	let block = node.call("chain_getBlock", serde_json::json!([at]))?;
-	let (binding, classical_signature, pq_signature) = block["block"]["extrinsics"]
+	let extrinsics = block["block"]["extrinsics"]
 		.as_array()
 		.ok_or("block without extrinsics")?
 		.iter()
-		.filter_map(|x| qv_runtime::UncheckedExtrinsic::decode(&mut &bytes(x).ok()?[..]).ok())
-		.find_map(|x| match x.function {
-			qv_runtime::RuntimeCall::KeyBinding(pallet_key_binding::Call::bind {
-				binding,
-				classical_signature,
-				pq_signature,
-			}) if binding.address == address && binding.pq_key_id() == record.pq_key_id => {
-				Some((binding, classical_signature, pq_signature.into_inner()))
-			}
-			_ => None,
-		})
-		.ok_or(format!(
-			"the bind extrinsic is not in block #{}",
-			record.block
-		))?;
+		.map(bytes)
+		.collect::<Result<Vec<_>, _>>()?;
+	let bind = qv_proof::find_bind(&extrinsics, &address, &record)?;
 	// 2. A GRANDPA justification of a block >= the record's: a stored one if the
 	//    node has it, otherwise the next one the voters produce.
 	//    `grandpa_proveFinality` errors ("Block not covered by authority set
@@ -217,60 +176,26 @@ pub fn export(
 		Ok(v) => v,
 		Err(e) => {
 			eprintln!("no stored justification covers block #{} ({e})", record.block);
-			serde_json::Value::Null
+			Value::Null
 		},
 	};
-	let (target, justification) = if stored.is_null() {
+	let justification = if stored.is_null() {
 		eprintln!("waiting for the next GRANDPA justification…");
-		let j = node.next_justification(record.block, std::time::Duration::from_secs(180))?;
-		let g = GrandpaJustification::<Header>::decode(&mut &j[..]).map_err(|e| e.to_string())?;
-		(g.commit.target_hash, j)
+		node.next_justification(record.block, std::time::Duration::from_secs(180))?
 	} else {
-		let p = FinalityProof::decode(&mut &bytes(&stored)?[..])
-			.map_err(|e| format!("finality proof: {e}"))?;
-		(p.block, p.justification)
+		qv_proof::export::decode_finality_proof(&bytes(&stored)?)?.justification
 	};
-	let header = header_from_json(&node.call(
-		"chain_getHeader",
-		serde_json::json!([format!("0x{}", hex::encode(target))]),
-	)?)?;
-	if header.hash() != target {
-		return Err("the node returned a header that does not hash to the finalized block".into());
-	}
-	let authorities: AuthorityList =
-		node.runtime_call_at("GrandpaApi_grandpa_authorities", (), target)?;
+	let (target, _) = qv_proof::export::justification_target(&justification)?;
+	let header = header_from_json(&node.call("chain_getHeader", serde_json::json!([format!("0x{}", hex::encode(target))]))?)?;
+	let authorities: AuthorityList = node.runtime_call_at("GrandpaApi_grandpa_authorities", (), target)?;
+	let authorities = qv_proof::AuthorityList::decode(&mut &authorities.encode()[..]).map_err(|e| e.to_string())?;
 	let set_id: u64 = node.runtime_call_at("GrandpaApi_current_set_id", (), target)?;
 	// 3. Storage proof at the finalized block.
 	let info: AddressInfo = node.runtime_call_at("KeyBindingApi_address_info", address, target)?;
-	let keys: Vec<String> = proven_keys(address, info.count, &binding.anchors)
-		.iter()
-		.map(|k| format!("0x{}", hex::encode(k)))
-		.collect();
-	let proof = node.call(
-		"state_getReadProof",
-		serde_json::json!([keys, format!("0x{}", hex::encode(target))]),
-	)?;
-	let state_proof = proof["proof"]
-		.as_array()
-		.ok_or("state_getReadProof")?
-		.iter()
-		.map(bytes)
-		.collect::<Result<Vec<_>, _>>()?;
-	let file = QvBindFile {
-		magic: MAGIC,
-		version: VERSION,
-		index,
-		binding,
-		classical_signature,
-		pq_signature,
-		header,
-		justification,
-		set_id,
-		authorities,
-		state_proof,
-	};
-	verify(&file, None).map_err(|e| format!("the exported bundle does not verify: {e}"))?;
-	Ok(file)
+	let keys: Vec<String> = bind.proven_keys(info.count).iter().map(|k| format!("0x{}", hex::encode(k))).collect();
+	let proof = node.call("state_getReadProof", serde_json::json!([keys, format!("0x{}", hex::encode(target))]))?;
+	let state_proof = proof["proof"].as_array().ok_or("state_getReadProof")?.iter().map(bytes).collect::<Result<Vec<_>, _>>()?;
+	qv_proof::assemble(index, bind, qv_proof::Finality { header, justification, set_id, authorities }, state_proof)
 }
 
 #[cfg(test)]
@@ -283,6 +208,7 @@ mod tests {
 	};
 	use qv_wallet_core::{BtcKind, Chain, PqWallet, SourceWallet};
 	use sp_core::Pair as _;
+	use sp_runtime::traits::Header as _;
 	use sp_runtime::BuildStorage;
 	use sp_state_machine::Backend as _;
 
@@ -520,6 +446,64 @@ mod tests {
 				.unwrap_err()
 				.contains("authority set")
 		);
+	}
+
+	#[test]
+	fn assembly_from_a_block_body_gives_the_same_bundle() {
+		let (f, _) = bundle(&["//Alice", "//Bob", "//Charlie"]);
+		// The block body as a node serves it: an inherent, a transfer, the bind.
+		let p = qv_tx::TxParams {
+			nonce: 4,
+			tip: 0,
+			era: qv_tx::Era::mortal(64, 3),
+			era_block_hash: H256::repeat_byte(3),
+			genesis: H256::repeat_byte(4),
+			spec_version: qv_runtime::VERSION.spec_version,
+			transaction_version: qv_runtime::VERSION.transaction_version,
+		};
+		let kp = qv_pq_substrate::dev::keypair("Bob");
+		let timestamp = qv_runtime::UncheckedExtrinsic::new_bare(qv_runtime::RuntimeCall::Timestamp(
+			pallet_timestamp::Call::set { now: 1_797_300_000_000 },
+		))
+		.encode();
+		let transfer = qv_tx::sign(&kp, &qv_tx::Call::TransferKeepAlive { dest: [1; 32], value: 5 }, &p).unwrap();
+		let bind = qv_tx::Call::Bind {
+			binding: f.binding.clone(),
+			classical_signature: f.classical_signature.clone(),
+			pq_signature: f.pq_signature.clone().try_into().unwrap(),
+		};
+		let bind = qv_tx::sign(&kp, &bind, &qv_tx::TxParams { nonce: 5, ..p }).unwrap();
+		let body = vec![timestamp, transfer, bind];
+		let record = qv_proof::verify_bytes(&f.encode(), None).unwrap().record;
+		let address = f.binding.address;
+		let found = qv_proof::find_bind(&body, &address, &record).unwrap();
+		assert!(qv_proof::find_bind(&body[..2], &address, &record).unwrap_err().contains("not in block"));
+		// Finality as grandpa_proveFinality returns it.
+		let fp = qv_proof::FinalityProof {
+			block: f.header.hash(),
+			justification: f.justification.clone(),
+			unknown_headers: vec![],
+		};
+		let fp = qv_proof::export::decode_finality_proof(&fp.encode()).unwrap();
+		let header = qv_proof::Header::decode(&mut &f.header.encode()[..]).unwrap();
+		let logs: Vec<Vec<u8>> = header.digest.iter().map(|d| d.encode()).collect();
+		let header =
+			qv_proof::Header::from_rpc(header.parent_hash, header.number, header.state_root, header.extrinsics_root, &logs)
+				.unwrap();
+		assert_eq!(found.proven_keys(1), proven_keys(address, 1, &f.binding.anchors));
+		let authorities = qv_proof::AuthorityList::decode(&mut &f.authorities.encode()[..]).unwrap();
+		let finality = qv_proof::Finality { header, justification: fp.justification, set_id: f.set_id, authorities };
+		let assembled = qv_proof::assemble(0, found.clone(), finality.clone(), f.state_proof.clone()).unwrap();
+		assert_eq!(assembled.encode(), f.encode());
+		// A header that is not the justification's target is refused.
+		let mut other = finality;
+		other.header.number += 1;
+		assert!(qv_proof::assemble(0, found, other, f.state_proof.clone()).unwrap_err().contains("not the block"));
+		// Records that come from a rotation cannot be exported.
+		let mut rotated = record;
+		rotated.classical = false;
+		rotated.rotated_from = Some(0);
+		assert!(qv_proof::export::exportable_record(&[rotated], &address, 0).unwrap_err().contains("rotation"));
 	}
 
 	#[test]

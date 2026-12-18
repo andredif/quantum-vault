@@ -44,6 +44,7 @@ rpassword = "7"
 zeroize = "1"
 
 [dev-dependencies]
+qv-tx = { workspace = true, features = ["std"] }
 frame-support = { workspace = true, default-features = true }
 sp-genesis-builder = { workspace = true, default-features = true }
 pallet-timestamp = { workspace = true, default-features = true }

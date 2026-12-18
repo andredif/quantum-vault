@@ -16,7 +16,10 @@
 
 extern crate alloc;
 
+pub mod decode;
 pub mod outcome;
+
+pub use decode::{decode_call, decode_extrinsic, DecodeError, Decoded, Extrinsic, SignedExtrinsic};
 
 use alloc::vec::Vec;
 use codec::{Compact, Encode, Output};
@@ -32,7 +35,7 @@ pub mod pallet {
 }
 
 /// Signed extrinsic, format version 4.
-const SIGNED_V4: u8 = 0b1000_0000 | 4;
+pub(crate) const SIGNED_V4: u8 = 0b1000_0000 | 4;
 
 /// A Quantum Vault account id (BLAKE2-256 of the signer's public key, as
 /// `qv_pq_crypto::account_id`).
