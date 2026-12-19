@@ -83,4 +83,7 @@ pub enum Subcommand {
 
 	/// Build the chain spec of a public testnet from validator descriptors.
 	TestnetSpec(crate::testnet::TestnetSpecCmd),
+
+	/// Serve chain statistics (JSON + Server-Sent Events) for the website.
+	StatsApi(crate::stats_api::StatsApiCmd),
 }

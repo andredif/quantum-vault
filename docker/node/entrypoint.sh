@@ -3,6 +3,7 @@
 #
 #   run                          start a node configured by QV_* variables (default)
 #   init-validator NAME [ADDR]   create validator keys in /keys and print the descriptor
+#   init-node-key [ADDR]         create /keys/node.key (fixed PeerId) and print the bootnode
 #   new-account NAME             create an ML-DSA-65 account in /keys/NAME.suri
 #   relay-btc | relay-eth        Bitcoin / Ethereum relayer, signer from /keys/relayer.suri
 #   <anything else>              passed to qv-node (e.g. `testnet-spec …`, `--help`)
@@ -50,6 +51,22 @@ init_validator() {
 	qv-node "${args[@]}" > "$KEYS/$name.validator.json"
 	echo "descriptor (public, send it to the chain-spec coordinator): $KEYS/$name.validator.json" >&2
 	cat "$KEYS/$name.validator.json"
+}
+
+init_node_key() {
+	local addr=${1:-}
+	[ -w "$KEYS" ] || die "$KEYS is not writable (mount ./keys, owned by uid 1000)"
+	if [ ! -e "$KEYS/node.key" ]; then
+		write_secret "$KEYS/node.key" "$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')"
+		echo "created $KEYS/node.key (P2P identity)" >&2
+	fi
+	local peer
+	peer=$(qv-node p2p-peer-id --node-key-file "$KEYS/node.key" | sed -n 's/^PeerId: //p')
+	if [ -n "$addr" ]; then
+		echo "${addr%/}/p2p/$peer" | tee "$KEYS/bootnode.txt"
+	else
+		echo "$peer"
+	fi
 }
 
 new_account() {
@@ -114,6 +131,7 @@ cmd=${1:-run}
 case "$cmd" in
 run) run_node ;;
 init-validator) init_validator "$@" ;;
+init-node-key) init_node_key "$@" ;;
 new-account) new_account "$@" ;;
 relay-btc)
 	exec qv-node btc-relay --node="${QV_NODE_RPC:-http://node:9944}" \

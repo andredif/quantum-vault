@@ -1,5 +1,8 @@
 # Public testnet: one node per machine
 
+(Launch layout with two hosts, validators + gateway with RPC, stats API and website:
+`docker/LIVE.md`.)
+
 `docker/node/` runs **one** Quantum Vault node on a Docker host (an AWS t3.small is
 enough). The same two files serve everyone:
 
@@ -7,7 +10,7 @@ enough). The same two files serve everyone:
 |---|---|
 | `docker-compose.yml` | the node, plus the optional `relay` and `public-rpc` profiles |
 | `.env.example` | settings (copy to `.env`) |
-| `aws-user-data.sh` | EC2 user data: Docker, swap, the two files above, start |
+| `../aws-user-data.sh` | EC2 user data (`QV_LAYOUT=node`): Docker, swap, the two files above, start |
 | `entrypoint.sh` | inside the image: node from `QV_*` variables, key helpers |
 
 The image (`docker/Dockerfile.release`) builds `qv-node` and `qv-wallet` from source and
@@ -50,7 +53,7 @@ Requirements: Docker with Compose, 2 GB RAM + 2 GB swap, 20 GB disk to start.
 | disk | 30 GB gp3 |
 | IP | Elastic IP (stable bootnode addresses); associate it before the first boot or set `QV_PUBLIC_ADDR` by hand |
 | security group | in: TCP 30333 from 0.0.0.0/0; TCP 22 from your IP; TCP 80/443 only on the `public-rpc` host. Never 9944 or 9615 |
-| user data | `aws-user-data.sh` (edit `QV_NAME`, `QV_ROLE`, `QV_REF` at the top) |
+| user data | `docker/aws-user-data.sh` (edit `QV_NAME`, `QV_ROLE`, `QV_REF` at the top; `QV_LAYOUT=node`) |
 
 The user data installs Docker, adds a 2 GB swap file, writes
 `/opt/quantum-vault/{docker-compose.yml,.env}` with the instance's public IP and starts

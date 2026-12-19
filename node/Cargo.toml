@@ -83,6 +83,8 @@ pallet-staking = { version = "51.0.0", default-features = false, optional = true
 sp-keystore = { workspace = true, default-features = true }
 
 [dev-dependencies]
+pallet-key-binding = { workspace = true, default-features = true }
+qv-binding = { workspace = true, default-features = true }
 sp-consensus-grandpa = { workspace = true, default-features = true }
 finality-grandpa = { version = "0.16.3", features = ["derive-codec"] }
 serde_json = { workspace = true, default-features = true }

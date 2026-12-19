@@ -1,0 +1,32 @@
+# Quantum Vault gateway (docker/gateway/docker-compose.yml). Certificates are
+# obtained and renewed automatically once the DNS records point at this host.
+
+# Website: put your build in ./site. The chain spec is published for joiners.
+{$QV_DOMAIN} {
+	encode zstd gzip
+	handle_path /chainspec/* {
+		root * /srv/chainspec
+		file_server
+	}
+	handle {
+		root * /srv/site
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+www.{$QV_DOMAIN} {
+	redir https://{$QV_DOMAIN}{uri} permanent
+}
+
+# Public JSON-RPC (HTTP and WebSocket) of the archive node: safe methods only.
+rpc.{$QV_DOMAIN} {
+	reverse_proxy node:9944
+}
+
+# Statistics API: /stats (JSON), /events (Server-Sent Events, never buffered).
+api.{$QV_DOMAIN} {
+	reverse_proxy stats:8080 {
+		flush_interval -1
+	}
+}

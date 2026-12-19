@@ -1,0 +1,86 @@
+# Quantum Vault: the four genesis validators on ONE host (e.g. an AWS t3.medium).
+#
+# First launch layout: fast to run, but this host is a single point of failure: if
+# it stops, the whole chain stops (no blocks, no finality) until it is back. Move
+# validators to separate hosts later with docker/node/ (same keys, same chain spec).
+#
+#   ./init.sh validators.quantumvault.io      # keys for qv-1..qv-4 + .env (once)
+#   docker compose up -d                      # after the chain spec exists (see LIVE.md)
+#
+# P2P ports 30333-30336/tcp are public (each validator advertises its own); RPC and
+# metrics only on 127.0.0.1. Guide: docker/LIVE.md.
+
+name: qv-validators
+
+x-image: &image ${QV_IMAGE:-ghcr.io/andredif/quantum-vault-node:testnet}
+
+x-validator: &validator
+  image: *image
+  restart: unless-stopped
+  init: true
+  stop_grace_period: 30s
+  command: ["run"]
+  logging:
+    driver: json-file
+    options: { max-size: "50m", max-file: "3" }
+
+x-env: &env
+  QV_ROLE: validator
+  # ./chainspec/qv-testnet.json (copied there at launch); the image also bakes one for joiners.
+  QV_CHAIN: ${QV_CHAIN:-/qv/chainspec/qv-testnet.json}
+  # The four validators reach each other on this host's Docker network.
+  QV_BOOTNODES: ${QV_INTERNAL_BOOTNODES:-}
+  QV_SOLANA_RPC_1: ${QV_SOLANA_RPC_1:-https://api.mainnet-beta.solana.com}
+  QV_SOLANA_RPC_2: ${QV_SOLANA_RPC_2:-https://solana-rpc.publicnode.com}
+  QV_EXTRA_ARGS: ${QV_EXTRA_ARGS:-}
+
+services:
+  qv-1:
+    <<: *validator
+    container_name: qv-1
+    hostname: qv-1
+    environment:
+      <<: *env
+      QV_NAME: qv-1
+      QV_PUBLIC_ADDR: /dns4/${QV_VALIDATORS_HOST:-localhost}/tcp/30333
+    ports: ["30333:30333", "127.0.0.1:9944:9944", "127.0.0.1:9615:9615"]
+    volumes: ["qv-1-data:/data", "./keys/qv-1:/keys", "./chainspec:/qv/chainspec:ro"]
+
+  qv-2:
+    <<: *validator
+    container_name: qv-2
+    hostname: qv-2
+    environment:
+      <<: *env
+      QV_NAME: qv-2
+      QV_PUBLIC_ADDR: /dns4/${QV_VALIDATORS_HOST:-localhost}/tcp/30334
+    ports: ["30334:30333", "127.0.0.1:9945:9944", "127.0.0.1:9616:9615"]
+    volumes: ["qv-2-data:/data", "./keys/qv-2:/keys", "./chainspec:/qv/chainspec:ro"]
+
+  qv-3:
+    <<: *validator
+    container_name: qv-3
+    hostname: qv-3
+    environment:
+      <<: *env
+      QV_NAME: qv-3
+      QV_PUBLIC_ADDR: /dns4/${QV_VALIDATORS_HOST:-localhost}/tcp/30335
+    ports: ["30335:30333", "127.0.0.1:9946:9944", "127.0.0.1:9617:9615"]
+    volumes: ["qv-3-data:/data", "./keys/qv-3:/keys", "./chainspec:/qv/chainspec:ro"]
+
+  qv-4:
+    <<: *validator
+    container_name: qv-4
+    hostname: qv-4
+    environment:
+      <<: *env
+      QV_NAME: qv-4
+      QV_PUBLIC_ADDR: /dns4/${QV_VALIDATORS_HOST:-localhost}/tcp/30336
+    ports: ["30336:30333", "127.0.0.1:9947:9944", "127.0.0.1:9618:9615"]
+    volumes: ["qv-4-data:/data", "./keys/qv-4:/keys", "./chainspec:/qv/chainspec:ro"]
+
+volumes:
+  qv-1-data: {}
+  qv-2-data: {}
+  qv-3-data: {}
+  qv-4-data: {}

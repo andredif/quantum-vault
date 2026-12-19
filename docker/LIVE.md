@@ -1,0 +1,148 @@
+# Going live: two hosts
+
+The launch layout of the public testnet: two AWS t3.medium instances.
+
+| host | compose | runs | DNS (A record → Elastic IP) | inbound ports |
+|---|---|---|---|---|
+| **validators** | `docker/validators/` | the 4 genesis validators (`qv-1`…`qv-4`) | `validators.<domain>` | 30333–30336/tcp, 22 from your IP |
+| **gateway** | `docker/gateway/` | archive node, stats API, BTC/ETH relayers, Caddy (TLS), website | `<domain>`, `www`, `rpc`, `api` | 80, 443, 30333/tcp, 22 from your IP |
+
+What the outside world sees:
+
+* `https://<domain>`: the website (`docker/gateway/site/`, a live statistics page until you put your build there) and `https://<domain>/chainspec/qv-testnet.json`;
+* `wss://rpc.<domain>`: public JSON-RPC (safe methods, rate limited) for wallets, the extension and the Binding page;
+* `https://api.<domain>/stats` (JSON) and `/events` (Server-Sent Events): chain statistics, from `qv-node stats-api`;
+* P2P: `validators.<domain>:30333-30336` and `rpc.<domain>:30333` are the bootnodes of the chain spec.
+
+No RPC port of a validator is ever public; only the gateway has certificates. Joiners
+need no RPC at all: their node syncs over P2P from the bootnodes (`docker/node/README.md`).
+
+**Single point of failure.** All four validators on one host means that if it stops, the
+chain stops (no blocks, no finality) until it is back; nothing is lost. Spread them later
+with `docker/node/` on separate hosts: same keys (`keys/qv-N/`), same chain spec, only the
+bootnode addresses change (a new chain spec is not needed if you keep the DNS names and
+ports, e.g. by giving each new host `validators.<domain>`-style names per validator).
+
+Measured on the Docker testnet: ~170 MB of RAM per idle node; attestation signing
+(SLH-DSA, ~0.8 s) and Bitcoin catch-up are the CPU peaks. t3.medium (2 vCPU, 4 GB) with
+4 GB of swap holds the four validators; set the credit specification to **Unlimited**.
+
+## 1. Image
+
+Build and push `ghcr.io/andredif/quantum-vault-node:testnet` (≥ 4 cores, ~1 h cold), or use
+the GitHub workflow (`ci/github-actions-node-image.yml` → `.github/workflows/`, tag `v0.1.0`).
+Make the GHCR package public.
+
+```bash
+docker build -f docker/Dockerfile.release -t ghcr.io/andredif/quantum-vault-node:testnet .
+docker push ghcr.io/andredif/quantum-vault-node:testnet
+```
+
+## 2. Instances and DNS
+
+Two instances: Ubuntu Server 24.04 LTS (x86_64), t3.medium, Unlimited, 40 GB gp3 (the
+gateway is an archive node), an Elastic IP each, the security groups of the table above.
+User data: `docker/aws-user-data.sh` with `QV_LAYOUT=validators` and `QV_LAYOUT=gateway`
+(edit the top of the script, `QV_REF` = the branch you pushed). It installs Docker, adds swap,
+downloads the layout into `/opt/quantum-vault` and pulls the images; it starts nothing.
+
+DNS at your registrar (TTL 300 while you set up):
+
+```
+validators.<domain>   A  <validators Elastic IP>
+<domain>              A  <gateway Elastic IP>
+www.<domain>          A  <gateway Elastic IP>
+rpc.<domain>          A  <gateway Elastic IP>
+api.<domain>          A  <gateway Elastic IP>
+```
+
+## 3. Keys
+
+On the **validators** host:
+
+```bash
+cd /opt/quantum-vault
+./init.sh validators.<domain>
+```
+
+It creates `keys/qv-1` … `keys/qv-4` (each: `validator.suri` = 24 words + `//validator`,
+`node.key`, the public `qv-N.validator.json`) and writes `.env`. **Back up the four
+`validator.suri` offline.**
+
+On the **gateway** host:
+
+```bash
+cd /opt/quantum-vault
+cp .env.example .env && nano .env                                     # QV_DOMAIN=<domain>
+docker compose run --rm --no-deps node init-node-key /dns4/rpc.<domain>/tcp/30333   # prints the gateway bootnode
+docker compose run --rm --no-deps node new-account relayer           # signer of the relayers
+```
+
+The sudo key (faucet, runtime upgrades) should not live on a server: create it on your
+own machine with the image (`docker run --rm -v "$PWD/keys:/keys" <image> new-account sudo`,
+in an empty `keys` directory owned by uid 1000) and keep the mnemonic offline.
+
+## 4. Chain spec
+
+On any machine with the image, with the four descriptors in `validators/`:
+
+```bash
+docker run --rm -v "$PWD:/t" ghcr.io/andredif/quantum-vault-node:testnet \
+  testnet-spec --name "Quantum Vault Testnet" --id qv_testnet_1 \
+  --validator /t/validators/qv-1.validator.json /t/validators/qv-2.validator.json \
+              /t/validators/qv-3.validator.json /t/validators/qv-4.validator.json \
+  --sudo <sudo SS58> --endow <relayer SS58> \
+  --bootnode /dns4/rpc.<domain>/tcp/30333/p2p/<gateway PeerId> \
+  --raw > qv-testnet.json
+```
+
+Copy `qv-testnet.json` into `/opt/quantum-vault/chainspec/` on **both** hosts (`scp`).
+Commit it as `testnet/chainspecs/qv-testnet.json` together with the descriptors (public),
+and rebuild/push the image (only the last layer changes): from then on joiners get it
+inside the image, and the website publishes it at `/chainspec/qv-testnet.json`.
+
+## 5. Start
+
+```bash
+# validators host
+docker compose up -d && docker compose logs -f qv-1     # "validator keys loaded", blocks, "finalized #…"
+
+# gateway host
+docker compose up -d && docker compose ps               # node + stats healthy, caddy obtains certificates
+```
+
+Checks:
+
+```bash
+curl -s https://api.<domain>/stats | jq '.blocks, .peers, .bindings'
+curl -s -H 'Content-Type: application/json' -d '{"id":1,"jsonrpc":"2.0","method":"system_health","params":[]}' https://rpc.<domain>
+docker compose exec node qv-node checkpoints health      # gateway: checkpoint sources
+```
+
+Expected: best and finalized advancing (finalized a couple of blocks behind), the gateway
+with 4+ peers, Bitcoin and Ethereum checkpoints catching up from the genesis start
+(the relayers need a while), Solana every ~1 min, attestations 4/4.
+
+## 6. Website
+
+Put your web app's build in `/opt/quantum-vault/site/` on the gateway (Caddy serves it, with
+`index.html` as the fallback of client-side routes). Point it at `wss://rpc.<domain>` and,
+for statistics, `https://api.<domain>/events`:
+
+```js
+const es = new EventSource('https://api.<domain>/events');
+es.addEventListener('stats', e => render(JSON.parse(e.data)));
+```
+
+`/stats` fields: `blocks.{best,finalized,avg_block_time_ms}`, `bindings.{addresses,records,
+by_chain.{bitcoin,ethereum,solana}}` (counted at the finalized block every 30 s),
+`validators.{attestation_members,threshold}`, `peers`, `checkpoints.{health, bitcoin|ethereum|solana:
+{height, source_time, recorded_ms, checkpoints, latest_attested:{height,signers,of}}}`,
+`recent_blocks[]`, `chain`, `genesis_hash`, `updated_ms`.
+
+## Operations
+
+* Upgrade the node: `docker compose pull && docker compose up -d` on each host (one at a time).
+* Logs: `docker compose logs --tail 100 <service>`; metrics on `127.0.0.1:9615` (qv-1: 9615, qv-2: 9616, …).
+* Faucet: transfers from the sudo account (`qv-node pq-transfer`, `scripts/pq-transfer.sh` with `RPC=https://rpc.<domain>`).
+* A new genesis (new `--id`) is a new network: `docker compose down -v` on both hosts, new chain spec.

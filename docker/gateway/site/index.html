@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quantum Vault testnet</title>
+<!-- Starter page of the gateway (docker/gateway/site). Replace it with your web app;
+     the live numbers come from https://api.<domain>/events (Server-Sent Events). -->
+<style>
+  :root { --bg:#0b0d10; --card:#14181d; --line:#232a31; --text:#e7ecf0; --muted:#8b97a3; --ok:#3ccf8e; --warn:#f2b84b; --bad:#f2545b; --accent:#7aa2ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width:1000px; margin:0 auto; padding:40px 20px 60px; }
+  header { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:8px; margin-bottom:28px; }
+  h1 { font-size:22px; margin:0; letter-spacing:.2px; }
+  .live { color:var(--muted); font-size:13px; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--muted); margin-right:6px; vertical-align:1px; }
+  .dot.on { background:var(--ok); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px 18px; }
+  .label { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.6px; }
+  .value { font-size:28px; font-variant-numeric:tabular-nums; margin-top:4px; }
+  .sub { color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; }
+  h2 { font-size:15px; margin:32px 0 12px; color:var(--muted); font-weight:600; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; font-size:14px; }
+  td, th { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:500; font-size:12px; text-transform:uppercase; letter-spacing:.6px; }
+  .mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:13px; color:var(--muted); }
+  .ok { color:var(--ok); } .warning { color:var(--warn); } .critical { color:var(--bad); }
+  footer { margin-top:36px; color:var(--muted); font-size:13px; }
+  code { color:var(--text); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Quantum Vault testnet</h1>
+    <div class="live"><span class="dot" id="dot"></span><span id="status">connecting…</span></div>
+  </header>
+
+  <div class="grid">
+    <div class="card"><div class="label">Best block</div><div class="value" id="best">–</div><div class="sub" id="blocktime">&nbsp;</div></div>
+    <div class="card"><div class="label">Finalized</div><div class="value" id="finalized">–</div><div class="sub">GRANDPA, ML-DSA-87 votes</div></div>
+    <div class="card"><div class="label">Bound addresses</div><div class="value" id="bound">–</div><div class="sub" id="bychain">&nbsp;</div></div>
+    <div class="card"><div class="label">Validators</div><div class="value" id="validators">–</div><div class="sub" id="peers">&nbsp;</div></div>
+  </div>
+
+  <h2>Checkpoints <span id="health"></span></h2>
+  <table>
+    <thead><tr><th>Source</th><th>Latest</th><th>Recorded</th><th>Attested</th></tr></thead>
+    <tbody id="checkpoints"></tbody>
+  </table>
+
+  <h2>Recent blocks</h2>
+  <table>
+    <thead><tr><th>Block</th><th>Hash</th><th>Extrinsics</th></tr></thead>
+    <tbody id="blocks"></tbody>
+  </table>
+
+  <footer>
+    Join the network: <code>docker/node/README.md</code> ·
+    RPC: <code id="rpc">wss://rpc.…</code> ·
+    Chain spec: <a id="spec" href="/chainspec/qv-testnet.json" style="color:var(--accent)">qv-testnet.json</a>
+  </footer>
+</main>
+<script>
+  const base = location.hostname.replace(/^www\./, '');
+  const api = (location.hostname === 'localhost' || /^[\d.]+$/.test(location.hostname))
+    ? 'http://' + location.hostname + ':8080' : 'https://api.' + base;
+  document.getElementById('rpc').textContent = 'wss://rpc.' + base;
+  const $ = id => document.getElementById(id);
+  const fmt = n => n == null ? '–' : Number(n).toLocaleString('en-US');
+  const ago = ms => { if (!ms) return '–'; const s = Math.max(0, (Date.now() - ms) / 1000);
+    return s < 90 ? Math.round(s) + ' s ago' : s < 5400 ? Math.round(s / 60) + ' min ago' : Math.round(s / 3600) + ' h ago'; };
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+  function render(s) {
+    $('best').textContent = '#' + fmt(s.blocks.best);
+    $('finalized').textContent = '#' + fmt(s.blocks.finalized);
+    $('blocktime').textContent = s.blocks.avg_block_time_ms ? 'avg ' + (s.blocks.avg_block_time_ms / 1000).toFixed(1) + ' s / block' : ' ';
+    const b = s.bindings;
+    $('bound').textContent = b ? fmt(b.addresses) : '–';
+    $('bychain').textContent = b ? `BTC ${fmt(b.by_chain.bitcoin)} · ETH ${fmt(b.by_chain.ethereum)} · SOL ${fmt(b.by_chain.solana)}` : ' ';
+    $('validators').textContent = fmt(s.validators.attestation_members);
+    $('peers').textContent = `gateway peers: ${fmt(s.peers)}`;
+    const h = s.checkpoints.health;
+    $('health').innerHTML = `<span class="${esc(h)}">· ${esc(h)}</span>`;
+    const names = { bitcoin: ['Bitcoin', 'block'], ethereum: ['Ethereum', 'slot'], solana: ['Solana', 'slot'] };
+    $('checkpoints').innerHTML = Object.entries(names).map(([k, [name, unit]]) => {
+      const c = s.checkpoints[k], a = c.latest_attested;
+      return `<tr><td>${name}</td><td>${c.height == null ? '–' : unit + ' ' + fmt(c.height)}</td>` +
+        `<td>${ago(c.recorded_ms)}</td><td>${a ? `${unit} ${fmt(a.height)}: ${a.signers}/${a.of}` : '–'}</td></tr>`;
+    }).join('');
+    $('blocks').innerHTML = s.recent_blocks.map(x =>
+      `<tr><td>#${fmt(x.number)}</td><td class="mono">${esc(x.hash.slice(0, 18))}…</td><td>${x.extrinsics}</td></tr>`).join('');
+  }
+
+  function live(on, text) { $('dot').classList.toggle('on', on); $('status').textContent = text; }
+  const es = new EventSource(api + '/events');
+  es.addEventListener('stats', e => { render(JSON.parse(e.data)); live(true, 'live'); });
+  es.onerror = () => live(false, 'reconnecting…');
+</script>
+</body>
+</html>

@@ -62,6 +62,7 @@ pub fn run() -> sc_cli::Result<()> {
 		Some(Subcommand::Attestation(cmd)) => cmd.run(),
 		Some(Subcommand::TestnetValidator(cmd)) => cmd.run(),
 		Some(Subcommand::TestnetSpec(cmd)) => cmd.run(),
+		Some(Subcommand::StatsApi(cmd)) => cmd.run(),
 		Some(Subcommand::CheckBlock(cmd)) => {
 			let runner = cli.create_runner(cmd)?;
 			runner.async_run(|config| {

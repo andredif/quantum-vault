@@ -187,6 +187,9 @@ Design: [`docs/design/M4-key-bindings.md`](design/M4-key-bindings.md)
       `ci/github-actions-node-image.yml`), one-node compose for any host (`docker/node/`, EC2 user
       data for t3.small), validator keys from a file (`--validator-key-file`), `qv-node
       testnet-validator` descriptors and `qv-node testnet-spec` (genesis without dev material)
+- [x] Launch layout (`docker/LIVE.md`): validators host (4 validators, `docker/validators/`) +
+      gateway host (archive node, public RPC, `qv-node stats-api`, relayers, Caddy TLS, website;
+      `docker/gateway/`); EC2 user data per layout
 - [ ] First public testnet on AWS (4 validators, genesis validator set until validator-set
       management lands)
 - [ ] Public testnet, external audit of `pq-crypto`, first custodian pilot

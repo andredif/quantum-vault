@@ -1,0 +1,106 @@
+# Quantum Vault gateway: the public face of the network, on ONE host (AWS t3.medium).
+#
+#   node          archive node (not a validator): serves RPC, is a bootnode
+#   stats         `qv-node stats-api`: cached chain statistics for the website
+#   btc-relayer   Bitcoin headers  -> node (signer keys/relayer.suri)
+#   eth-relayer   Ethereum finality -> node (same signer)
+#   caddy         TLS (Let's Encrypt) for the three names below
+#
+#   https://<QV_DOMAIN>          website (./site, your build goes there)
+#   wss://rpc.<QV_DOMAIN>        public JSON-RPC (safe methods), wallets and the Binding page
+#   https://api.<QV_DOMAIN>      /stats (JSON) and /events (Server-Sent Events)
+#
+# DNS: A records for <QV_DOMAIN>, www, rpc and api -> this host's Elastic IP.
+# Open ports: 80, 443, 30333. Guide: docker/LIVE.md.
+
+name: qv-gateway
+
+x-image: &image ${QV_IMAGE:-ghcr.io/andredif/quantum-vault-node:testnet}
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "50m", max-file: "3" }
+
+services:
+  node:
+    image: *image
+    container_name: qv-gateway-node
+    hostname: qv-gateway
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    command: ["run"]
+    environment:
+      QV_ROLE: archive
+      QV_NAME: qv-gateway
+      QV_CHAIN: ${QV_CHAIN:-/qv/chainspec/qv-testnet.json}
+      QV_PUBLIC_ADDR: /dns4/rpc.${QV_DOMAIN:-localhost}/tcp/30333
+      QV_BOOTNODES: ${QV_BOOTNODES:-}
+      # Public RPC: more connections, a per-connection rate limit (calls/minute).
+      QV_EXTRA_ARGS: ${QV_EXTRA_ARGS:---rpc-max-connections=500 --rpc-rate-limit=600}
+    ports: ["30333:30333", "127.0.0.1:9944:9944", "127.0.0.1:9615:9615"]
+    volumes: ["node-data:/data", "./keys:/keys", "./chainspec:/qv/chainspec:ro"]
+    logging: *logging
+
+  stats:
+    image: *image
+    container_name: qv-stats
+    restart: unless-stopped
+    init: true
+    depends_on: [node]
+    command: ["stats-api", "--node=http://node:9944", "--listen=0.0.0.0:8080"]
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8080/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
+    logging: *logging
+
+  btc-relayer:
+    image: *image
+    container_name: qv-btc-relayer
+    restart: unless-stopped
+    init: true
+    depends_on: [node]
+    command: ["relay-btc"]
+    environment:
+      QV_NODE_RPC: http://node:9944
+      QV_ESPLORA: ${QV_ESPLORA:-https://mempool.space/api}
+    volumes: ["./keys:/keys:ro"]
+    healthcheck: { disable: true }
+    logging: *logging
+
+  eth-relayer:
+    image: *image
+    container_name: qv-eth-relayer
+    restart: unless-stopped
+    init: true
+    depends_on: [node]
+    command: ["relay-eth"]
+    environment:
+      QV_NODE_RPC: http://node:9944
+      QV_BEACON: ${QV_BEACON:-https://ethereum-beacon-api.publicnode.com}
+    volumes: ["./keys:/keys:ro"]
+    healthcheck: { disable: true }
+    logging: *logging
+
+  caddy:
+    image: caddy:2
+    container_name: qv-caddy
+    restart: unless-stopped
+    depends_on: [node, stats]
+    environment:
+      QV_DOMAIN: ${QV_DOMAIN:-localhost}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./site:/srv/site:ro
+      - ./chainspec:/srv/chainspec:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    logging: *logging
+
+volumes:
+  node-data: {}
+  caddy-data: {}
+  caddy-config: {}

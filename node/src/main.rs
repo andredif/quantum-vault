@@ -11,6 +11,7 @@ mod monitoring;
 mod sol_rpc;
 mod pq_tools;
 mod testnet;
+mod stats_api;
 mod command;
 mod rpc;
 mod service;

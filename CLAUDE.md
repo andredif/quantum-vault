@@ -115,7 +115,12 @@ vendor/snow, vendor/litep2p      Noise XXhfs + QvKem768h, ML-DSA node identity (
 vendor/sc-network/               node key -> ML-DSA identity, WebRTC refused
 crates/p2p-tests/tests/          end-to-end tests of the PQ handshake through litep2p's API
 docker/                          4-validator testnet: Dockerfile, docker-compose.yml (chain spec local4)
-docker/node/                     public testnet, one node per machine: compose, .env.example, entrypoint.sh, aws-user-data.sh
+docker/node/                     public testnet, one node per machine: compose, .env.example, entrypoint.sh
+docker/validators/               launch layout: the 4 genesis validators on one host (compose, init.sh)
+docker/gateway/                  launch layout: archive node + public RPC + stats API + website (Caddy, site/)
+docker/aws-user-data.sh          EC2 user data, QV_LAYOUT=node|validators|gateway
+docker/LIVE.md                   go-live runbook (two t3.medium hosts)
+node/src/stats_api.rs            `qv-node stats-api`: cached chain statistics, /stats + /events (SSE)
 docker/Dockerfile.release        self-contained image (builds qv-node + qv-wallet, bakes testnet/chainspecs/)
 node/src/testnet.rs              --validator-key-file, `testnet-validator` descriptors, `testnet-spec` (genesis from local4 preset)
 testnet/chainspecs/              raw chain specs of public networks (qv-testnet.json)
