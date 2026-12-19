@@ -10,6 +10,7 @@ mod eth_relay;
 mod monitoring;
 mod sol_rpc;
 mod pq_tools;
+mod testnet;
 mod command;
 mod rpc;
 mod service;

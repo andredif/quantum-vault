@@ -60,6 +60,8 @@ pub fn run() -> sc_cli::Result<()> {
 		Some(Subcommand::EthRelay(cmd)) => cmd.run(),
 		Some(Subcommand::Checkpoints(cmd)) => cmd.run(),
 		Some(Subcommand::Attestation(cmd)) => cmd.run(),
+		Some(Subcommand::TestnetValidator(cmd)) => cmd.run(),
+		Some(Subcommand::TestnetSpec(cmd)) => cmd.run(),
 		Some(Subcommand::CheckBlock(cmd)) => {
 			let runner = cli.create_runner(cmd)?;
 			runner.async_run(|config| {
@@ -187,19 +189,31 @@ pub fn run() -> sc_cli::Result<()> {
 			runner.sync_run(|config| cmd.run::<Block>(&config))
 		},
 		None => {
+			let validator_suri = match &cli.validator_key_file {
+				Some(path) => {
+					if !cli.run.validator {
+						return Err("--validator-key-file needs --validator".into());
+					}
+					Some(crate::testnet::read_suri_file(path)?)
+				},
+				None => None,
+			};
 			let runner = cli.create_runner(&cli.run)?;
 			let solana_rpc = cli.solana_rpc.clone();
-			runner.run_node_until_exit(|config| async move {
+			runner.run_node_until_exit(|mut config| async move {
+				if let Some(prometheus) = config.prometheus_config.as_mut() {
+					crate::testnet::ipv4_fallback(&mut prometheus.port);
+				}
 				match config.network.network_backend {
 					sc_network::config::NetworkBackendType::Libp2p => service::new_full::<
 						sc_network::NetworkWorker<
 							qv_runtime::opaque::Block,
 							<qv_runtime::opaque::Block as sp_runtime::traits::Block>::Hash,
 						>,
-					>(config, solana_rpc)
+					>(config, solana_rpc, validator_suri)
 					.map_err(sc_cli::Error::Service),
 					sc_network::config::NetworkBackendType::Litep2p =>
-						service::new_full::<sc_network::Litep2pNetworkBackend>(config, solana_rpc)
+						service::new_full::<sc_network::Litep2pNetworkBackend>(config, solana_rpc, validator_suri)
 							.map_err(sc_cli::Error::Service),
 				}
 			})

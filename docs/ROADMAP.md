@@ -183,4 +183,10 @@ Design: [`docs/design/M4-key-bindings.md`](design/M4-key-bindings.md)
       set announced in a block finalized by >= 2/3 of the previous one) from a pinned set (the
       genesis set) to the set that finalizes a binding; `.qvbind` v2 carries that chain, so a wallet
       pins one hash per network while validators change
+- [x] Public-testnet packaging: self-contained image (`docker/Dockerfile.release`, GHCR workflow
+      `ci/github-actions-node-image.yml`), one-node compose for any host (`docker/node/`, EC2 user
+      data for t3.small), validator keys from a file (`--validator-key-file`), `qv-node
+      testnet-validator` descriptors and `qv-node testnet-spec` (genesis without dev material)
+- [ ] First public testnet on AWS (4 validators, genesis validator set until validator-set
+      management lands)
 - [ ] Public testnet, external audit of `pq-crypto`, first custodian pilot

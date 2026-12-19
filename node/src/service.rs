@@ -148,6 +148,7 @@ pub fn new_full<
 >(
 	config: Configuration,
 	solana_rpc: Vec<String>,
+	validator_suri: Option<String>,
 ) -> Result<TaskManager, ServiceError> {
 	let sc_service::PartialComponents {
 		client,
@@ -171,6 +172,15 @@ pub fn new_full<
 	// `--alice` … also get their dual checkpoint-attestation key (M3 step 2).
 	if let Some(seed) = &config.dev_key_seed {
 		crate::attestation::insert_dev_key(&qv_keystore, seed).map_err(ServiceError::Other)?;
+	}
+	// `--validator-key-file`: the validator's own keys (public testnet).
+	if let Some(suri) = &validator_suri {
+		if config.dev_key_seed.is_some() {
+			return Err(ServiceError::Other(
+				"--validator-key-file cannot be combined with --alice/--dev keys".into(),
+			));
+		}
+		crate::testnet::insert_validator_keys(&qv_keystore, suri).map_err(ServiceError::Other)?;
 	}
 
 	let mut net_config = sc_network::config::FullNetworkConfiguration::<

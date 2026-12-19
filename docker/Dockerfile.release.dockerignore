@@ -1,0 +1,15 @@
+# Build context of docker/Dockerfile.release: sources, the node entry point and
+# the chain specs only.
+*
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!crates/
+!pallets/
+!runtime/
+!node/
+!wallet/
+!vendor/
+!docker/node/entrypoint.sh
+!testnet/chainspecs/
+**/target/

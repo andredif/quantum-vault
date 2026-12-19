@@ -1,5 +1,7 @@
 # Four-validator Docker testnet
 
+(For a network across machines, one node per host, see `docker/node/README.md`.)
+
 Four Quantum Vault validators (Alice, Bob, Charlie, Dave) on one machine, each in
 its own container, on the `local4` chain spec. Everything that is post-quantum on
 a real network is post-quantum here:

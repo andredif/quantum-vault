@@ -15,6 +15,7 @@ cargo test --release -p qv-pq-p2p             # P2P KEM + identity (release: HQC
 SKIP_WASM_BUILD=1 cargo test -p qv-p2p-tests  # two litep2p nodes over the PQ handshake
 scripts/check-vendor.sh [--regen]             # vendored crates = upstream + vendor/<crate>.patch
 scripts/testnet.sh build|up|status|fault|relay|down # 4-validator Docker testnet (docker/README.md)
+docker build -f docker/Dockerfile.release -t ghcr.io/andredif/quantum-vault-node:testnet .  # public-testnet image (docker/node/README.md)
 cargo test -p pallet-checkpoints              # Bitcoin light client, MMR (real mainnet vectors)
 SKIP_WASM_BUILD=1 cargo test -p qv-runtime --test pq_transfer
 cargo clippy -p qv-pq-crypto --all-targets -- -D warnings   # must be clean
@@ -53,7 +54,10 @@ python3 tools/derive_reference.py "<mnemonic>" "<passphrase>" "//path" 0x01
    Keep both checks; the runtime e2e tests (`runtime/tests/pq_transfer.rs`)
    must keep rejecting foreign-key and tampered extrinsics.
 10. Dev accounts (`qv_pq_substrate::dev`) use a public phrase: never endow
-    them outside `dev`/`local` presets.
+    them outside `dev`/`local` presets. Public networks get their genesis from
+    `qv-node testnet-spec` (node/src/testnet.rs), which replaces every dev field of
+    the `local_testnet_4` preset and refuses fields it does not know: when you add
+    a genesis field to that preset, teach `testnet_genesis_patch` about it.
 11. **One keystore.** The node must pass `QvKeystore` (never the bare
     `keystore_container.keystore()`) to every component, or ML-DSA keys
     become invisible to some of them.
@@ -111,6 +115,10 @@ vendor/snow, vendor/litep2p      Noise XXhfs + QvKem768h, ML-DSA node identity (
 vendor/sc-network/               node key -> ML-DSA identity, WebRTC refused
 crates/p2p-tests/tests/          end-to-end tests of the PQ handshake through litep2p's API
 docker/                          4-validator testnet: Dockerfile, docker-compose.yml (chain spec local4)
+docker/node/                     public testnet, one node per machine: compose, .env.example, entrypoint.sh, aws-user-data.sh
+docker/Dockerfile.release        self-contained image (builds qv-node + qv-wallet, bakes testnet/chainspecs/)
+node/src/testnet.rs              --validator-key-file, `testnet-validator` descriptors, `testnet-spec` (genesis from local4 preset)
+testnet/chainspecs/              raw chain specs of public networks (qv-testnet.json)
 pallets/checkpoints/             Bitcoin header light client (btc.rs), MMR (mmr.rs), trusted start (mainnet.rs)
 pallets/checkpoints/fixtures/    real mainnet headers, verified by the tests
 node/src/btc_relay.rs            `qv-node btc-relay`: Esplora / Bitcoin Core -> submit_headers

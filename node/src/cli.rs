@@ -10,6 +10,12 @@ pub struct Cli {
 	/// at least two independent providers, which must agree, M3 step 4).
 	#[arg(long = "solana-rpc", value_name = "URL")]
 	pub solana_rpc: Vec<String>,
+
+	/// File holding a validator secret URI (e.g. "<24 words>//validator"): its ML-DSA-87
+	/// Aura/GRANDPA keys and dual attestation key are inserted at start-up (needs
+	/// `--validator`; public testnet, see docker/node/README.md).
+	#[arg(long = "validator-key-file", value_name = "PATH")]
+	pub validator_key_file: Option<std::path::PathBuf>,
 }
 
 #[derive(Debug, clap::Subcommand)]
@@ -71,4 +77,10 @@ pub enum Subcommand {
 	/// Build an ML-DSA-signed balance transfer and print it as hex
 	/// (submit it with `author_submitExtrinsic`).
 	PqTransfer(crate::pq_tools::PqTransferCmd),
+
+	/// Print a validator descriptor (public keys, PeerId, bootnode) for `testnet-spec`.
+	TestnetValidator(crate::testnet::TestnetValidatorCmd),
+
+	/// Build the chain spec of a public testnet from validator descriptors.
+	TestnetSpec(crate::testnet::TestnetSpecCmd),
 }

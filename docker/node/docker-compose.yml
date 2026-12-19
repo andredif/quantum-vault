@@ -1,0 +1,103 @@
+# Quantum Vault public testnet: ONE node per machine.
+#
+# Share this file together with .env.example. To join the testnet:
+#
+#   cp .env.example .env          # set QV_NAME and QV_PUBLIC_ADDR
+#   docker compose up -d
+#   docker compose logs -f node
+#
+# Validators (genesis set only, see README.md) first create their keys:
+#
+#   mkdir -p keys && docker compose run --rm node init-validator <name> /ip4/<public ip>/tcp/30333
+#
+# Ports: 30333/tcp is public (P2P, post-quantum Noise handshake); RPC 9944 and
+# metrics 9615 stay on the host's loopback (SSH tunnel, or the `public-rpc`
+# profile for a TLS endpoint). Full guide: docker/node/README.md.
+
+name: quantum-vault
+
+x-image: &image ${QV_IMAGE:-ghcr.io/andredif/quantum-vault-node:testnet}
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "50m", max-file: "3" }
+
+services:
+  node:
+    image: *image
+    container_name: qv-node
+    hostname: ${QV_NAME:-qv-node}
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    command: ["run"]
+    environment:
+      QV_ROLE: ${QV_ROLE:-full}
+      QV_NAME: ${QV_NAME:-qv-node}
+      QV_PUBLIC_ADDR: ${QV_PUBLIC_ADDR:-}
+      QV_BOOTNODES: ${QV_BOOTNODES:-}
+      QV_CHAIN: ${QV_CHAIN:-/qv/chainspecs/qv-testnet.json}
+      QV_SOLANA_RPC_1: ${QV_SOLANA_RPC_1:-https://api.mainnet-beta.solana.com}
+      QV_SOLANA_RPC_2: ${QV_SOLANA_RPC_2:-https://solana-rpc.publicnode.com}
+      QV_EXTRA_ARGS: ${QV_EXTRA_ARGS:-}
+    ports:
+      - "${QV_P2P_PORT:-30333}:30333"
+      - "127.0.0.1:${QV_RPC_PORT:-9944}:9944"
+      - "127.0.0.1:${QV_METRICS_PORT:-9615}:9615"
+    volumes:
+      - qv-data:/data
+      # Validator secrets (validator.suri, node.key) and relayer account; owned by uid 1000.
+      - ./keys:/keys
+    logging: *logging
+
+  # Bitcoin and Ethereum relayers (`docker compose --profile relay up -d`), on ONE
+  # machine of the network. Signer: keys/relayer.suri (`new-account relayer`,
+  # funded by the sudo/faucet account). Relayers are untrusted: every node checks
+  # every header.
+  btc-relayer:
+    image: *image
+    container_name: qv-btc-relayer
+    profiles: [relay]
+    restart: unless-stopped
+    init: true
+    depends_on: [node]
+    command: ["relay-btc"]
+    environment:
+      QV_NODE_RPC: http://node:9944
+      QV_ESPLORA: ${QV_ESPLORA:-https://mempool.space/api}
+    volumes: ["./keys:/keys:ro"]
+    healthcheck: { disable: true }
+    logging: *logging
+
+  eth-relayer:
+    image: *image
+    container_name: qv-eth-relayer
+    profiles: [relay]
+    restart: unless-stopped
+    init: true
+    depends_on: [node]
+    command: ["relay-eth"]
+    environment:
+      QV_NODE_RPC: http://node:9944
+      QV_BEACON: ${QV_BEACON:-https://ethereum-beacon-api.publicnode.com}
+    volumes: ["./keys:/keys:ro"]
+    healthcheck: { disable: true }
+    logging: *logging
+
+  # Public WebSocket/HTTPS RPC with an automatic Let's Encrypt certificate
+  # (`docker compose --profile public-rpc up -d`). Needs a DNS name pointing at
+  # this machine (QV_RPC_DOMAIN) and ports 80/443 open. Safe RPC methods only.
+  rpc-proxy:
+    image: caddy:2
+    container_name: qv-rpc-proxy
+    profiles: [public-rpc]
+    restart: unless-stopped
+    depends_on: [node]
+    command: ["caddy", "reverse-proxy", "--from", "${QV_RPC_DOMAIN:-localhost}", "--to", "node:9944"]
+    ports: ["80:80", "443:443"]
+    volumes: ["caddy-data:/data"]
+    logging: *logging
+
+volumes:
+  qv-data: {}
+  caddy-data: {}

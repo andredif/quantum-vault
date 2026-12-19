@@ -1,0 +1,48 @@
+# Move this file to .github/workflows/node-image.yml (the remote tools could not write into .github).
+# Builds docker/Dockerfile.release and pushes it to GitHub Container Registry:
+#   tag v0.1.0      -> ghcr.io/andredif/quantum-vault-node:0.1.0 and :testnet
+#   manual run      -> :<branch name>
+# The package is private on first push: make it public in the package settings so
+# anyone can `docker compose pull` without logging in.
+name: Node image
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space (the Rust build needs ~30 GB)
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/quantum-vault-node
+          tags: |
+            type=semver,pattern={{version}}
+            type=raw,value=testnet,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            type=ref,event=branch
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile.release
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
