@@ -2,3 +2,10 @@
 **/*.rs.bk
 .idea/
 .vscode/
+
+# Deployment state of the Docker layouts (servers run them from a git clone)
+/docker/*/keys/
+/docker/*/chainspec/
+/docker/*/.env
+/docker/gateway/webapp/
+/docker/gateway/webapp-src/

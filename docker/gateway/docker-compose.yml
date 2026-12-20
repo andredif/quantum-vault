@@ -1,9 +1,8 @@
-# Quantum Vault gateway: the public face of the network, on ONE host (AWS t3.medium).
+# Quantum Vault gateway: the public face of the network, on ONE host (AWS t3.small).
+# The relayers run on the validators host (docker/validators/).
 #
 #   node          archive node (not a validator): serves RPC, is a bootnode
 #   stats         `qv-node stats-api`: cached chain statistics for the website
-#   btc-relayer   Bitcoin headers  -> node (signer keys/relayer.suri)
-#   eth-relayer   Ethereum finality -> node (same signer)
 #   caddy         TLS (Let's Encrypt) for the three names below
 #
 #   https://<QV_DOMAIN>          website (./site, your build goes there)
@@ -37,7 +36,8 @@ services:
       QV_PUBLIC_ADDR: /dns4/rpc.${QV_DOMAIN:-localhost}/tcp/30333
       QV_BOOTNODES: ${QV_BOOTNODES:-}
       # Public RPC: more connections, a per-connection rate limit (calls/minute).
-      QV_EXTRA_ARGS: ${QV_EXTRA_ARGS:---rpc-max-connections=500 --rpc-rate-limit=600}
+      # and small caches (t3.small: 2 GB for the node, Caddy and the stats API).
+      QV_EXTRA_ARGS: ${QV_EXTRA_ARGS:---rpc-max-connections=500 --rpc-rate-limit=600 --db-cache=256 --trie-cache-size=268435456}
     ports: ["30333:30333", "127.0.0.1:9944:9944", "127.0.0.1:9615:9615"]
     volumes: ["node-data:/data", "./keys:/keys", "./chainspec:/qv/chainspec:ro"]
     logging: *logging
@@ -56,34 +56,6 @@ services:
       start_period: 60s
     logging: *logging
 
-  btc-relayer:
-    image: *image
-    container_name: qv-btc-relayer
-    restart: unless-stopped
-    init: true
-    depends_on: [node]
-    command: ["relay-btc"]
-    environment:
-      QV_NODE_RPC: http://node:9944
-      QV_ESPLORA: ${QV_ESPLORA:-https://mempool.space/api}
-    volumes: ["./keys:/keys:ro"]
-    healthcheck: { disable: true }
-    logging: *logging
-
-  eth-relayer:
-    image: *image
-    container_name: qv-eth-relayer
-    restart: unless-stopped
-    init: true
-    depends_on: [node]
-    command: ["relay-eth"]
-    environment:
-      QV_NODE_RPC: http://node:9944
-      QV_BEACON: ${QV_BEACON:-https://ethereum-beacon-api.publicnode.com}
-    volumes: ["./keys:/keys:ro"]
-    healthcheck: { disable: true }
-    logging: *logging
-
   caddy:
     image: caddy:2
     container_name: qv-caddy
@@ -94,7 +66,8 @@ services:
     ports: ["80:80", "443:443"]
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - ./site:/srv/site:ro
+      # The website: ./site (starter page) or your web app's build (QV_SITE_DIR, deploy-site.sh).
+      - ${QV_SITE_DIR:-./site}:/srv/site:ro
       - ./chainspec:/srv/chainspec:ro
       - caddy-data:/data
       - caddy-config:/config

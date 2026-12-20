@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Create the keys of the four validators of this host and the .env of the compose.
+# Create the keys of the four validators and the relayer account of this host, and
+# the .env of the compose.
 #
 #   ./init.sh <public DNS name of this host>      e.g. validators.quantumvault.io
 #
@@ -25,6 +26,15 @@ for i in 1 2 3 4; do
 	internal+=("/dns4/qv-$i/tcp/30333/p2p/$peer")
 	echo "qv-$i: $peer"
 done
+
+mkdir -p keys/relayer
+sudo chown 1000:1000 keys/relayer 2>/dev/null || chown 1000:1000 keys/relayer 2>/dev/null || true
+chmod 700 keys/relayer
+if [ ! -s keys/relayer/relayer.account.txt ]; then
+	docker compose run --rm --no-deps -T -v "$PWD/keys/relayer:/keys" qv-1 new-account relayer > /dev/null
+fi
+relayer=$(sed -n 's/^Account (SS58): *//p' keys/relayer/relayer.account.txt)
+echo "relayer account: ${relayer:-?} (endow it in the chain spec: --endow)"
 
 touch .env
 grep -v '^QV_VALIDATORS_HOST=\|^QV_INTERNAL_BOOTNODES=' .env > .env.tmp || true

@@ -1,11 +1,14 @@
 # Going live: two hosts
 
-The launch layout of the public testnet: two AWS t3.medium instances.
+The launch layout of the public testnet: two AWS instances (validators: c7i-flex.large,
+gateway: t3.small). Both run from a clone of this repository in `/opt/quantum-vault`:
+updates are `git pull` + `docker compose pull`; keys, chain spec and `.env` stay in the
+layout directory, ignored by git.
 
 | host | compose | runs | DNS (A record → Elastic IP) | inbound ports |
 |---|---|---|---|---|
-| **validators** | `docker/validators/` | the 4 genesis validators (`qv-1`…`qv-4`) | `validators.<domain>` | 30333–30336/tcp, 22 from your IP |
-| **gateway** | `docker/gateway/` | archive node, stats API, BTC/ETH relayers, Caddy (TLS), website | `<domain>`, `www`, `rpc`, `api` | 80, 443, 30333/tcp, 22 from your IP |
+| **validators** | `docker/validators/` | the 4 genesis validators (`qv-1`…`qv-4`, started one after the other), BTC/ETH relayers | `validators.<domain>` | 30333–30336/tcp, 22 from your IP |
+| **gateway** | `docker/gateway/` | archive node, stats API, Caddy (TLS), website | `<domain>`, `www`, `rpc`, `api` | 80, 443, 30333/tcp, 22 from your IP |
 
 What the outside world sees:
 
@@ -24,8 +27,11 @@ bootnode addresses change (a new chain spec is not needed if you keep the DNS na
 ports, e.g. by giving each new host `validators.<domain>`-style names per validator).
 
 Measured on the Docker testnet: ~170 MB of RAM per idle node; attestation signing
-(SLH-DSA, ~0.8 s) and Bitcoin catch-up are the CPU peaks. t3.medium (2 vCPU, 4 GB) with
-4 GB of swap holds the four validators; set the credit specification to **Unlimited**.
+(SLH-DSA, ~0.8 s) and Bitcoin catch-up are the CPU peaks. The composes cap each node's
+caches (Substrate's defaults allow ~1 GiB per node): validators `--db-cache=128
+--trie-cache-size=134217728`, gateway 256 MB each. c7i-flex.large (2 vCPU, 4 GB, no CPU
+credits) + 4 GB swap for the validators; t3.small (credit specification Standard) + 2 GB
+swap for the gateway.
 
 ## 1. Image
 
@@ -40,11 +46,11 @@ docker push ghcr.io/andredif/quantum-vault-node:testnet
 
 ## 2. Instances and DNS
 
-Two instances: Ubuntu Server 24.04 LTS (x86_64), t3.medium, Unlimited, 40 GB gp3 (the
-gateway is an archive node), an Elastic IP each, the security groups of the table above.
+Two instances: Ubuntu Server 24.04 LTS (x86_64), c7i-flex.large (validators) and t3.small
+(gateway), 30 GB gp3 each, an Elastic IP each, the security groups of the table above.
 User data: `docker/aws-user-data.sh` with `QV_LAYOUT=validators` and `QV_LAYOUT=gateway`
 (edit the top of the script, `QV_REF` = the branch you pushed). It installs Docker, adds swap,
-downloads the layout into `/opt/quantum-vault` and pulls the images; it starts nothing.
+clones the repository into `/opt/quantum-vault` and pulls the images; it starts nothing.
 
 DNS at your registrar (TTL 300 while you set up):
 
@@ -61,21 +67,20 @@ api.<domain>          A  <gateway Elastic IP>
 On the **validators** host:
 
 ```bash
-cd /opt/quantum-vault
+cd /opt/quantum-vault/docker/validators
 ./init.sh validators.<domain>
 ```
 
 It creates `keys/qv-1` … `keys/qv-4` (each: `validator.suri` = 24 words + `//validator`,
-`node.key`, the public `qv-N.validator.json`) and writes `.env`. **Back up the four
-`validator.suri` offline.**
+`node.key`, the public `qv-N.validator.json`), `keys/relayer/relayer.suri` (prints the relayer
+account) and writes `.env`. **Back up the four `validator.suri` and the relayer key offline.**
 
 On the **gateway** host:
 
 ```bash
-cd /opt/quantum-vault
+cd /opt/quantum-vault/docker/gateway
 cp .env.example .env && nano .env                                     # QV_DOMAIN=<domain>
 docker compose run --rm --no-deps node init-node-key /dns4/rpc.<domain>/tcp/30333   # prints the gateway bootnode
-docker compose run --rm --no-deps node new-account relayer           # signer of the relayers
 ```
 
 The sudo key (faucet, runtime upgrades) should not live on a server: create it on your
@@ -96,7 +101,8 @@ docker run --rm -v "$PWD:/t" ghcr.io/andredif/quantum-vault-node:testnet \
   --raw > qv-testnet.json
 ```
 
-Copy `qv-testnet.json` into `/opt/quantum-vault/chainspec/` on **both** hosts (`scp`).
+Copy `qv-testnet.json` into `docker/validators/chainspec/` and `docker/gateway/chainspec/`
+under `/opt/quantum-vault` on the two hosts (`scp`).
 Commit it as `testnet/chainspecs/qv-testnet.json` together with the descriptors (public),
 and rebuild/push the image (only the last layer changes): from then on joiners get it
 inside the image, and the website publishes it at `/chainspec/qv-testnet.json`.
@@ -104,7 +110,7 @@ inside the image, and the website publishes it at `/chainspec/qv-testnet.json`.
 ## 5. Start
 
 ```bash
-# validators host
+# validators host (qv-2 waits for qv-1, and so on: about a minute in all)
 docker compose up -d && docker compose logs -f qv-1     # "validator keys loaded", blocks, "finalized #…"
 
 # gateway host
@@ -125,9 +131,18 @@ with 4+ peers, Bitcoin and Ethereum checkpoints catching up from the genesis sta
 
 ## 6. Website
 
-Put your web app's build in `/opt/quantum-vault/site/` on the gateway (Caddy serves it, with
-`index.html` as the fallback of client-side routes). Point it at `wss://rpc.<domain>` and,
-for statistics, `https://api.<domain>/events`:
+Until you deploy your web app, `https://<domain>` shows the starter statistics page
+(`docker/gateway/site/`). A static web app (Vite, React, Vue, Svelte, Next.js `output: 'export'`):
+
+```bash
+cd /opt/quantum-vault/docker/gateway
+./deploy-site.sh git@github.com:<you>/<web app>.git main dist    # build in node:22, serve ./webapp
+```
+
+Run it again for each new version. Caddy uses `index.html` as the fallback of client-side
+routes. A web app with its own server (Next.js SSR) instead needs a service in the compose
+and a `reverse_proxy` in the Caddyfile. Point the app at `wss://rpc.<domain>` and, for
+statistics, `https://api.<domain>/events`:
 
 ```js
 const es = new EventSource('https://api.<domain>/events');
@@ -142,7 +157,8 @@ by_chain.{bitcoin,ethereum,solana}}` (counted at the finalized block every 30 s)
 
 ## Operations
 
-* Upgrade the node: `docker compose pull && docker compose up -d` on each host (one at a time).
+* Update: `cd /opt/quantum-vault && git pull`, then in the layout directory
+  `docker compose pull && docker compose up -d` (gateway and validators one at a time).
 * Logs: `docker compose logs --tail 100 <service>`; metrics on `127.0.0.1:9615` (qv-1: 9615, qv-2: 9616, …).
 * Faucet: transfers from the sudo account (`qv-node pq-transfer`, `scripts/pq-transfer.sh` with `RPC=https://rpc.<domain>`).
 * A new genesis (new `--id`) is a new network: `docker compose down -v` on both hosts, new chain spec.

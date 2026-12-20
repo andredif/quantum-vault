@@ -1,11 +1,15 @@
-# Quantum Vault: the four genesis validators on ONE host (e.g. an AWS t3.medium).
+# Quantum Vault: the four genesis validators + the BTC/ETH relayers on ONE host
+# (AWS c7i-flex.large: 2 vCPU, 4 GB).
 #
 # First launch layout: fast to run, but this host is a single point of failure: if
 # it stops, the whole chain stops (no blocks, no finality) until it is back. Move
 # validators to separate hosts later with docker/node/ (same keys, same chain spec).
 #
-#   ./init.sh validators.quantumvault.io      # keys for qv-1..qv-4 + .env (once)
+#   ./init.sh validators.qbind.network        # keys for qv-1..qv-4, relayer account, .env (once)
 #   docker compose up -d                      # after the chain spec exists (see LIVE.md)
+#
+# The validators start one after the other (each waits for the previous one to
+# answer RPC), so the four Wasm runtime compilations do not peak together.
 #
 # P2P ports 30333-30336/tcp are public (each validator advertises its own); RPC and
 # metrics only on 127.0.0.1. Guide: docker/LIVE.md.
@@ -32,7 +36,8 @@ x-env: &env
   QV_BOOTNODES: ${QV_INTERNAL_BOOTNODES:-}
   QV_SOLANA_RPC_1: ${QV_SOLANA_RPC_1:-https://api.mainnet-beta.solana.com}
   QV_SOLANA_RPC_2: ${QV_SOLANA_RPC_2:-https://solana-rpc.publicnode.com}
-  QV_EXTRA_ARGS: ${QV_EXTRA_ARGS:-}
+  # Small caches: four nodes share 4 GB (Substrate's defaults allow ~1 GiB each).
+  QV_EXTRA_ARGS: ${QV_EXTRA_ARGS:---db-cache=128 --trie-cache-size=134217728}
 
 services:
   qv-1:
@@ -50,6 +55,8 @@ services:
     <<: *validator
     container_name: qv-2
     hostname: qv-2
+    depends_on:
+      qv-1: { condition: service_healthy }
     environment:
       <<: *env
       QV_NAME: qv-2
@@ -61,6 +68,8 @@ services:
     <<: *validator
     container_name: qv-3
     hostname: qv-3
+    depends_on:
+      qv-2: { condition: service_healthy }
     environment:
       <<: *env
       QV_NAME: qv-3
@@ -72,12 +81,50 @@ services:
     <<: *validator
     container_name: qv-4
     hostname: qv-4
+    depends_on:
+      qv-3: { condition: service_healthy }
     environment:
       <<: *env
       QV_NAME: qv-4
       QV_PUBLIC_ADDR: /dns4/${QV_VALIDATORS_HOST:-localhost}/tcp/30336
     ports: ["30336:30333", "127.0.0.1:9947:9944", "127.0.0.1:9618:9615"]
     volumes: ["qv-4-data:/data", "./keys/qv-4:/keys", "./chainspec:/qv/chainspec:ro"]
+
+  # Bitcoin and Ethereum relayers -> qv-1. Signer: keys/relayer/relayer.suri (created
+  # by init.sh, endowed in the genesis). Untrusted: every node checks every header.
+  btc-relayer:
+    image: *image
+    container_name: qv-btc-relayer
+    restart: unless-stopped
+    init: true
+    depends_on:
+      qv-1: { condition: service_healthy }
+    command: ["relay-btc"]
+    environment:
+      QV_NODE_RPC: http://qv-1:9944
+      QV_ESPLORA: ${QV_ESPLORA:-https://mempool.space/api}
+    volumes: ["./keys/relayer:/keys:ro"]
+    healthcheck: { disable: true }
+    logging:
+      driver: json-file
+      options: { max-size: "50m", max-file: "3" }
+
+  eth-relayer:
+    image: *image
+    container_name: qv-eth-relayer
+    restart: unless-stopped
+    init: true
+    depends_on:
+      qv-1: { condition: service_healthy }
+    command: ["relay-eth"]
+    environment:
+      QV_NODE_RPC: http://qv-1:9944
+      QV_BEACON: ${QV_BEACON:-https://ethereum-beacon-api.publicnode.com}
+    volumes: ["./keys/relayer:/keys:ro"]
+    healthcheck: { disable: true }
+    logging:
+      driver: json-file
+      options: { max-size: "50m", max-file: "3" }
 
 volumes:
   qv-1-data: {}

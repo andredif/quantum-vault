@@ -3,11 +3,13 @@
 #
 # Paste it as "User data" when launching the instance (edit the lines below), or
 # run it once with sudo on a fresh Ubuntu 24.04 host. It installs Docker, adds swap,
-# downloads the files of the chosen layout into /opt/quantum-vault and pulls the image.
+# clones the repository into /opt/quantum-vault (public: no token needed) and pulls
+# the images. The layout runs from /opt/quantum-vault/docker/<layout>; keys,
+# chain spec and .env stay there, ignored by git, so `git pull` updates the rest.
 #
 #   QV_LAYOUT=node        one node (t3.small+); full nodes start right away (docker/node/)
-#   QV_LAYOUT=validators  the four genesis validators (t3.medium; docker/validators/)
-#   QV_LAYOUT=gateway     archive node + RPC + stats API + website (t3.medium; docker/gateway/)
+#   QV_LAYOUT=validators  the four genesis validators + relayers (c7i-flex.large; docker/validators/)
+#   QV_LAYOUT=gateway     archive node + RPC + stats API + website (t3.small; docker/gateway/)
 #
 # Validators and the gateway are NOT started: they need keys and the chain spec
 # first (docker/LIVE.md). Log: /var/log/cloud-init-output.log.
@@ -18,11 +20,10 @@ QV_REF="${QV_REF:-main}"           # branch or tag of andredif/quantum-vault
 QV_NAME="${QV_NAME:-qv-$(hostname -s)}"   # layout `node` only
 QV_ROLE="${QV_ROLE:-full}"                # layout `node` only: full | validator | archive
 
-RAW="https://raw.githubusercontent.com/andredif/quantum-vault/${QV_REF}/docker"
 case "$QV_LAYOUT" in
-node) FILES="docker-compose.yml .env.example"; SWAP=2G ;;
-validators) FILES="docker-compose.yml init.sh .env.example"; SWAP=4G ;;
-gateway) FILES="docker-compose.yml Caddyfile .env.example site/index.html"; SWAP=2G ;;
+node) SWAP=2G ;;
+validators) SWAP=4G ;;
+gateway) SWAP=2G ;;
 *) echo "QV_LAYOUT must be node, validators or gateway" >&2; exit 1 ;;
 esac
 
@@ -40,18 +41,18 @@ if ! swapon --show | grep -q /swapfile; then
 fi
 
 apt-get update
-apt-get install -y docker.io docker-compose-v2 curl
+apt-get install -y docker.io docker-compose-v2 curl git rsync
 systemctl enable --now docker
 usermod -aG docker ubuntu || true
 
-DIR=/opt/quantum-vault
+REPO=/opt/quantum-vault
+if [ ! -d "$REPO/.git" ]; then
+	git clone --branch "$QV_REF" https://github.com/andredif/quantum-vault.git "$REPO"
+fi
+DIR="$REPO/docker/$QV_LAYOUT"
 mkdir -p "$DIR/keys" "$DIR/chainspec"
 cd "$DIR"
-for f in $FILES; do
-	mkdir -p "$(dirname "$f")"
-	curl -fsSL "$RAW/$QV_LAYOUT/$f" -o "$f"
-done
-[ -e init.sh ] && chmod +x init.sh
+git config --system --add safe.directory "$REPO"
 
 if [ "$QV_LAYOUT" = node ] && [ ! -e .env ]; then
 	# Public IPv4 from the instance metadata (IMDSv2); associate the Elastic IP first.
@@ -61,7 +62,7 @@ if [ "$QV_LAYOUT" = node ] && [ ! -e .env ]; then
 	sed -i "s|^QV_NAME=.*|QV_NAME=${QV_NAME}|; s|^QV_ROLE=.*|QV_ROLE=${QV_ROLE}|" .env
 	[ -n "$PUBLIC_IP" ] && echo "QV_PUBLIC_ADDR=/ip4/${PUBLIC_IP}/tcp/30333" >> .env
 fi
-chown -R 1000:1000 "$DIR"
+chown -R 1000:1000 "$REPO"
 chmod 700 "$DIR/keys"
 
 docker compose pull
