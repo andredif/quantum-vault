@@ -1,4 +1,3 @@
-# Move this file to .github/workflows/node-image.yml (the remote tools could not write into .github).
 # Builds docker/Dockerfile.release and pushes it to GitHub Container Registry:
 #   tag v0.1.0      -> ghcr.io/andredif/quantum-vault-node:0.1.0 and :testnet
 #   manual run      -> :<branch name>
