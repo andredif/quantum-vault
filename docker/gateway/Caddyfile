@@ -1,7 +1,18 @@
 # Quantum Vault gateway (docker/gateway/docker-compose.yml). Certificates are
 # obtained and renewed automatically once the DNS records point at this host.
 
-# Website: put your build in ./site. The chain spec is published for joiners.
+# Website: the starter page (QV_SITE=static) or the web app container (QV_SITE=webapp,
+# deploy-webapp.sh). The chain spec is published for joiners in both cases.
+(site-static) {
+	root * /srv/site
+	try_files {path} /index.html
+	file_server
+}
+
+(site-webapp) {
+	reverse_proxy webapp:3000
+}
+
 {$QV_DOMAIN} {
 	encode zstd gzip
 	handle_path /chainspec/* {
@@ -9,9 +20,7 @@
 		file_server
 	}
 	handle {
-		root * /srv/site
-		try_files {path} /index.html
-		file_server
+		import site-{$QV_SITE:static}
 	}
 }
 

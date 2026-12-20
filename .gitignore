@@ -7,5 +7,4 @@
 /docker/*/keys/
 /docker/*/chainspec/
 /docker/*/.env
-/docker/gateway/webapp/
 /docker/gateway/webapp-src/

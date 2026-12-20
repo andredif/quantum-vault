@@ -5,7 +5,7 @@
 #   stats         `qv-node stats-api`: cached chain statistics for the website
 #   caddy         TLS (Let's Encrypt) for the three names below
 #
-#   https://<QV_DOMAIN>          website (./site, your build goes there)
+#   https://<QV_DOMAIN>          website: starter page (./site) or the web app (deploy-webapp.sh)
 #   wss://rpc.<QV_DOMAIN>        public JSON-RPC (safe methods), wallets and the Binding page
 #   https://api.<QV_DOMAIN>      /stats (JSON) and /events (Server-Sent Events)
 #
@@ -56,6 +56,25 @@ services:
       start_period: 60s
     logging: *logging
 
+  # The web app (profile `webapp`, built from ./webapp-src by deploy-webapp.sh). Its VITE_*
+  # values are inlined at build time: change them in .env, then run deploy-webapp.sh again.
+  webapp:
+    profiles: [webapp]
+    build:
+      context: ./webapp-src
+      args:
+        VITE_API_URL: https://api.${QV_DOMAIN:-localhost}
+        VITE_QV_RPC_URL: https://rpc.${QV_DOMAIN:-localhost}
+        VITE_QV_NETWORK_NAME: ${QV_NETWORK_NAME:-Quantum Vault Testnet}
+        VITE_QV_GENESIS: ${QV_GENESIS:-}
+        VITE_QV_GRANDPA_SET_HASH: ${QV_GRANDPA_SET_HASH:-}
+        VITE_QV_WALLET_CHROME_URL: ${QV_WALLET_CHROME_URL:-}
+        VITE_QV_WALLET_FIREFOX_URL: ${QV_WALLET_FIREFOX_URL:-}
+    image: qv-webapp:local
+    container_name: qv-webapp
+    restart: unless-stopped
+    logging: *logging
+
   caddy:
     image: caddy:2
     container_name: qv-caddy
@@ -63,11 +82,12 @@ services:
     depends_on: [node, stats]
     environment:
       QV_DOMAIN: ${QV_DOMAIN:-localhost}
+      # static = the starter page in ./site; webapp = the `webapp` service (deploy-webapp.sh)
+      QV_SITE: ${QV_SITE:-static}
     ports: ["80:80", "443:443"]
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      # The website: ./site (starter page) or your web app's build (QV_SITE_DIR, deploy-site.sh).
-      - ${QV_SITE_DIR:-./site}:/srv/site:ro
+      - ./site:/srv/site:ro
       - ./chainspec:/srv/chainspec:ro
       - caddy-data:/data
       - caddy-config:/config

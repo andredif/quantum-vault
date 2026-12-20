@@ -132,17 +132,20 @@ with 4+ peers, Bitcoin and Ethereum checkpoints catching up from the genesis sta
 ## 6. Website
 
 Until you deploy your web app, `https://<domain>` shows the starter statistics page
-(`docker/gateway/site/`). A static web app (Vite, React, Vue, Svelte, Next.js `output: 'export'`):
+(`docker/gateway/site/`). The web app (`andredif/quantum-vault-without-bridges`, a TanStack
+Start server with its own Dockerfile) runs as the `webapp` service of the gateway:
 
 ```bash
 cd /opt/quantum-vault/docker/gateway
-./deploy-site.sh git@github.com:<you>/<web app>.git main dist    # build in node:22, serve ./webapp
+nano .env                       # QV_NETWORK_NAME, QV_GENESIS, … (inlined at build time)
+./deploy-webapp.sh git@github.com:andredif/quantum-vault-without-bridges.git main
 ```
 
-Run it again for each new version. Caddy uses `index.html` as the fallback of client-side
-routes. A web app with its own server (Next.js SSR) instead needs a service in the compose
-and a `reverse_proxy` in the Caddyfile. Point the app at `wss://rpc.<domain>` and, for
-statistics, `https://api.<domain>/events`:
+It clones the repository into `webapp-src/` (private repository: add a read-only deploy key
+first), builds the image on the gateway, starts it and switches Caddy to it (`QV_SITE=webapp`).
+Run it again for each new version or after changing a `QV_*` build value. The app gets
+`VITE_QV_RPC_URL=https://rpc.<domain>` and `VITE_API_URL=https://api.<domain>`; for
+statistics it can also use `https://api.<domain>/events`:
 
 ```js
 const es = new EventSource('https://api.<domain>/events');
