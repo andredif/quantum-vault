@@ -1,0 +1,55 @@
+diff -ruN a/src/aux_schema.rs b/src/aux_schema.rs
+--- a/src/aux_schema.rs
++++ b/src/aux_schema.rs
+@@ -43,6 +43,8 @@
+ 
+ const VERSION_KEY: &[u8] = b"grandpa_schema_version";
+ const SET_STATE_KEY: &[u8] = b"grandpa_completed_round";
++// QUANTUM VAULT PATCH: only the test below still uses it, see `write_concluded_round`.
++#[cfg(test)]
+ const CONCLUDED_ROUNDS: &[u8] = b"grandpa_concluded_rounds";
+ const AUTHORITY_SET_KEY: &[u8] = b"grandpa_voters";
+ const BEST_JUSTIFICATION: &[u8] = b"grandpa_best_justification";
+@@ -486,16 +488,16 @@
+ 	backend.insert_aux(&[(SET_STATE_KEY, state.encode().as_slice())], &[])
+ }
+ 
+-/// Write concluded round.
++/// QUANTUM VAULT PATCH: concluded rounds are not stored. Upstream writes each one, with
++/// all its votes, under a key of its own that nothing ever reads or deletes: with
++/// ML-DSA-87 votes that is ~58 KB per round for 4 voters, forever
++/// (docs/design/M5-light-chain.md). What a restarted voter needs, so as not to vote
++/// twice, is `write_voter_set_state` above, unchanged.
+ pub(crate) fn write_concluded_round<Block: BlockT, B: AuxStore>(
+-	backend: &B,
+-	round_data: &CompletedRound<Block>,
++	_backend: &B,
++	_round_data: &CompletedRound<Block>,
+ ) -> ClientResult<()> {
+-	let mut key = CONCLUDED_ROUNDS.to_vec();
+-	let round_number = round_data.number;
+-	round_number.using_encoded(|n| key.extend(n));
+-
+-	backend.insert_aux(&[(&key[..], round_data.encode().as_slice())], &[])
++	Ok(())
+ }
+ 
+ #[cfg(test)]
+@@ -769,7 +771,7 @@
+ 	}
+ 
+ 	#[test]
+-	fn write_read_concluded_rounds() {
++	fn concluded_rounds_are_not_stored() {
+ 		let client = substrate_test_runtime_client::new();
+ 		let hash = H256::random();
+ 		let round_state = RoundState::genesis((hash, 0));
+@@ -792,7 +794,7 @@
+ 				&client, &key
+ 			)
+ 			.unwrap(),
+-			Some(completed_round),
++			None, // QUANTUM VAULT PATCH: upstream expects `Some(completed_round)`
+ 		);
+ 	}
+ }

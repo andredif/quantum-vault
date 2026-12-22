@@ -40,6 +40,8 @@ pub struct Metrics {
 	threshold: GaugeVec<U64>,
 	chain: GaugeVec<U64>,
 	events: CounterVec<U64>,
+	db_bytes: GaugeVec<U64>,
+	disk_free: GaugeVec<U64>,
 }
 
 fn gauge(r: &Registry, name: &str, help: &str, labels: &[&str]) -> Result<GaugeVec<U64>, PrometheusError> {
@@ -86,6 +88,8 @@ impl Metrics {
 				"Source state: btc_best_height, eth_period, eth_next_committee_known, sol_next_target, sol_open_targets, sol_conflicting_targets",
 				&["field"],
 			)?,
+			db_bytes: gauge(r, "qv_db_bytes", "Size of the node's database on disk", &[])?,
+			disk_free: gauge(r, "qv_disk_free_bytes", "Free space on the database's filesystem", &[])?,
 			events: register(
 				CounterVec::new(Opts::new("qv_events_total", "Checkpoint events in finalized blocks"), &["event"])?,
 				r,
@@ -133,6 +137,14 @@ impl Metrics {
 		}
 	}
 
+	/// Database size and free disk space (M5 light chain: growth must stay visible).
+	pub fn update_disk(&self, db: &std::path::Path) {
+		self.db_bytes.with_label_values(&[]).set(crate::db_prune::dir_size(db));
+		if let Ok(free) = fs4::available_space(db) {
+			self.disk_free.with_label_values(&[]).set(free);
+		}
+	}
+
 	pub fn count_event(&self, name: &str) {
 		self.events.with_label_values(&[name]).inc();
 	}
@@ -153,7 +165,12 @@ fn events_key() -> Vec<u8> {
 type EventRecords = Vec<frame_system::EventRecord<qv_runtime::RuntimeEvent, sp_core::H256>>;
 
 /// Monitoring task. Never returns.
-pub async fn run(client: Arc<FullClient>, keystore: KeystorePtr, registry: Registry) {
+pub async fn run(
+	client: Arc<FullClient>,
+	keystore: KeystorePtr,
+	registry: Registry,
+	database_path: Option<std::path::PathBuf>,
+) {
 	let metrics = match Metrics::register(&registry) {
 		Ok(m) => m,
 		Err(e) => {
@@ -170,6 +187,9 @@ pub async fn run(client: Arc<FullClient>, keystore: KeystorePtr, registry: Regis
 			continue
 		}
 		since_refresh = 0;
+		if let Some(path) = &database_path {
+			metrics.update_disk(path);
+		}
 		let at = n.hash;
 		let number = n.header.number;
 		let Ok(m) = client.runtime_api().monitoring(at) else { continue };

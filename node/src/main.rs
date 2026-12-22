@@ -4,6 +4,7 @@
 mod benchmarking;
 mod chain_spec;
 mod cli;
+mod db_prune;
 mod attestation;
 mod btc_relay;
 mod eth_relay;

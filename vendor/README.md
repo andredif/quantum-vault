@@ -1,6 +1,6 @@
 # Vendored crates
 
-Quantum Vault patches **four** upstream crates. Everything else comes unmodified
+Quantum Vault patches **five** upstream crates. Everything else comes unmodified
 from crates.io at polkadot-sdk **stable2611**.
 
 | crate | upstream version | why | patch |
@@ -9,6 +9,7 @@ from crates.io at polkadot-sdk **stable2611**.
 | `snow` | 0.9.7 | Noise library: register the composite KEM `QvKem768h` and raise the KEM buffer limits | [`snow.patch`](snow.patch) |
 | `litep2p` | 0.17.0 (stable2611) | P2P handshake `XXhfs` (X25519 + ML-KEM-768 + HQC-3), ML-DSA-87 node identity, WebRTC refused | [`litep2p.patch`](litep2p.patch) |
 | `sc-network` | 0.62.0 (stable2611) | node key → ML-DSA-87 identity, WebRTC addresses refused | [`sc-network.patch`](sc-network.patch) |
+| `sc-consensus-grandpa` | 0.47.0 (stable2611) | concluded rounds (all the votes) are not stored forever | [`sc-consensus-grandpa.patch`](sc-consensus-grandpa.patch) |
 
 They are wired in through `[patch.crates-io]` in the root `Cargo.toml`, so every
 crate that depends on them uses the patched copy. Each vendored directory holds
@@ -74,6 +75,18 @@ wrong PeerId.
 
 The node key file keeps its upstream name `secret_ed25519` (renaming it would
 mean patching `sc-cli` too); its content is a random 32-byte seed either way.
+
+### sc-consensus-grandpa
+
+1. `aux_schema::write_concluded_round` does nothing. Upstream stores every concluded
+   round, with its votes, under `grandpa_concluded_rounds ‖ round`, and never reads or
+   deletes it: ~58 KB per round with 4 ML-DSA-87 voters, ~3.5 GB a day on the first
+   public testnet ([`docs/design/M5-light-chain.md`](../docs/design/M5-light-chain.md)).
+   The voter's recovery state (`grandpa_completed_round`) is untouched. When upgrading,
+   check that nothing upstream has started to read these keys.
+
+`scripts/check-db-growth.sh` runs a dev chain and fails if rounds are stored again.
+`qv-node prune-grandpa-rounds` removes those of older databases.
 
 ## Guard
 

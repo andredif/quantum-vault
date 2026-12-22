@@ -16,6 +16,10 @@ pub struct Cli {
 	/// `--validator`; public testnet, see docker/node/README.md).
 	#[arg(long = "validator-key-file", value_name = "PATH")]
 	pub validator_key_file: Option<std::path::PathBuf>,
+
+	/// Stops the node cleanly before the disk is full (`--db-storage-threshold`).
+	#[clap(flatten)]
+	pub storage_monitor: sc_storage_monitor::StorageMonitorParams,
 }
 
 #[derive(Debug, clap::Subcommand)]
@@ -42,6 +46,9 @@ pub enum Subcommand {
 
 	/// Remove the whole chain.
 	PurgeChain(sc_cli::PurgeChainCmd),
+
+	/// Remove the GRANDPA rounds (old votes) stored by versions before 0.1.1, node stopped.
+	PruneGrandpaRounds(crate::db_prune::PruneGrandpaRoundsCmd),
 
 	/// Revert the chain to a previous state.
 	Revert(sc_cli::RevertCmd),

@@ -38,6 +38,20 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: "{{ $labels.instance }} holds an attestation key but due checkpoints stay under 2/3"
+      # A node stops itself at 1 GiB free (--db-storage-threshold): act before that.
+      - alert: DiskAlmostFull
+        expr: qv_disk_free_bytes < 5e9
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.instance }}: less than 5 GB free on the database's disk"
+      # Budget: ~0.1 GB a day (docs/design/M5-light-chain.md §7).
+      - alert: DatabaseGrowsTooFast
+        expr: qv_db_bytes - qv_db_bytes offset 1d > 1e9
+        for: 30m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.instance }}: the database grew by more than 1 GB in a day"
       - alert: QuantumVaultNodeDown
         expr: up{job="quantum-vault"} == 0
         for: 2m

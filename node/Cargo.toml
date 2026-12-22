@@ -75,6 +75,11 @@ prometheus-endpoint = { package = "substrate-prometheus-endpoint", version = "0.
 ureq = { version = "2.12", default-features = false, features = ["tls", "json"] }
 bs58 = "0.5.1"
 qv-pq-p2p = { workspace = true }
+# Disk: clean stop when it fills up, size metrics, `prune-grandpa-rounds` (same RocksDB
+# as `kvdb-rocksdb`, the node's database).
+sc-storage-monitor = "0.32"
+fs4 = "0.7"
+rocksdb = { version = "0.24", default-features = false, features = ["snappy"] }
 
 # Temporary: forwards `try-runtime` to `pallet-staking`, which `frame-benchmarking-cli` pulls in.
 # The next template sync removes this.

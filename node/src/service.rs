@@ -39,6 +39,11 @@ type FullSelectChain = sc_consensus::LongestChain<FullBackend, Block>;
 /// imported and generated.
 const GRANDPA_JUSTIFICATION_PERIOD: u32 = 512;
 
+/// GRANDPA prevotes after 2 and precommits after 4 of these: a round takes ~4 s.
+/// The template's 333 ms gave 1.35 s rounds, more than four per block, each with
+/// 7.3 KB per ML-DSA-87 vote to sign, gossip and write (docs/design/M5-light-chain.md).
+const GRANDPA_GOSSIP_DURATION: Duration = Duration::from_millis(1000);
+
 pub type Service = sc_service::PartialComponents<
 	FullClient,
 	FullBackend,
@@ -149,6 +154,7 @@ pub fn new_full<
 	config: Configuration,
 	solana_rpc: Vec<String>,
 	validator_suri: Option<String>,
+	storage_monitor: sc_storage_monitor::StorageMonitorParams,
 ) -> Result<TaskManager, ServiceError> {
 	let sc_service::PartialComponents {
 		client,
@@ -160,6 +166,18 @@ pub fn new_full<
 		transaction_pool,
 		other: (block_import, grandpa_link, mut telemetry),
 	} = new_partial(&config)?;
+
+	// Stop cleanly while there is still room: a full disk kills the voter in the middle
+	// of a write (public testnet, 2026-12-22).
+	let database_path = config.database.path().map(|p| p.to_path_buf());
+	if let Some(path) = database_path.clone() {
+		sc_storage_monitor::StorageMonitorService::try_spawn(
+			storage_monitor,
+			path,
+			&task_manager.spawn_essential_handle(),
+		)
+		.map_err(|e| ServiceError::Application(e.into()))?;
+	}
 
 	// Keystore with ML-DSA-87 consensus key support. Used everywhere below
 	// (Aura, GRANDPA, RPC, session-key generation) so all of them see the same keys.
@@ -309,7 +327,7 @@ pub fn new_full<
 		task_manager.spawn_handle().spawn(
 			"checkpoint-monitoring",
 			None,
-			crate::monitoring::run(client.clone(), qv_keystore.clone(), registry),
+			crate::monitoring::run(client.clone(), qv_keystore.clone(), registry, database_path),
 		);
 	}
 
@@ -382,7 +400,7 @@ pub fn new_full<
 
 		let grandpa_config = sc_consensus_grandpa::Config {
 			// FIXME #1578 make this available through chainspec
-			gossip_duration: Duration::from_millis(333),
+			gossip_duration: GRANDPA_GOSSIP_DURATION,
 			justification_generation_period: GRANDPA_JUSTIFICATION_PERIOD,
 			name: Some(name),
 			observer_enabled: false,

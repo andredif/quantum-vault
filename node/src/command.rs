@@ -101,6 +101,10 @@ pub fn run() -> sc_cli::Result<()> {
 			let runner = cli.create_runner(cmd)?;
 			runner.sync_run(|config| cmd.run(config.database))
 		},
+		Some(Subcommand::PruneGrandpaRounds(cmd)) => {
+			let runner = cli.create_runner(cmd)?;
+			runner.sync_run(|config| cmd.run(config.database))
+		},
 		Some(Subcommand::Revert(cmd)) => {
 			let runner = cli.create_runner(cmd)?;
 			runner.async_run(|config| {
@@ -201,6 +205,7 @@ pub fn run() -> sc_cli::Result<()> {
 			};
 			let runner = cli.create_runner(&cli.run)?;
 			let solana_rpc = cli.solana_rpc.clone();
+			let storage_monitor = cli.storage_monitor.clone();
 			runner.run_node_until_exit(|mut config| async move {
 				if let Some(prometheus) = config.prometheus_config.as_mut() {
 					crate::testnet::ipv4_fallback(&mut prometheus.port);
@@ -211,10 +216,10 @@ pub fn run() -> sc_cli::Result<()> {
 							qv_runtime::opaque::Block,
 							<qv_runtime::opaque::Block as sp_runtime::traits::Block>::Hash,
 						>,
-					>(config, solana_rpc, validator_suri)
+					>(config, solana_rpc, validator_suri, storage_monitor)
 					.map_err(sc_cli::Error::Service),
 					sc_network::config::NetworkBackendType::Litep2p =>
-						service::new_full::<sc_network::Litep2pNetworkBackend>(config, solana_rpc, validator_suri)
+						service::new_full::<sc_network::Litep2pNetworkBackend>(config, solana_rpc, validator_suri, storage_monitor)
 							.map_err(sc_cli::Error::Service),
 				}
 			})
