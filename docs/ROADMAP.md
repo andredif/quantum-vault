@@ -190,6 +190,16 @@ Design: [`docs/design/M4-key-bindings.md`](design/M4-key-bindings.md)
 - [x] Launch layout (`docker/LIVE.md`): validators host (4 validators, `docker/validators/`) +
       gateway host (archive node, public RPC, `qv-node stats-api`, relayers, Caddy TLS, website;
       `docker/gateway/`); EC2 user data per layout
+- [ ] **Light chain** (proposal: [`docs/design/M5-light-chain.md`](design/M5-light-chain.md)): the first public
+      testnet wrote 5.3 GB per node in 23 h and filled the validators' disk (2026-12-22); ~95 MB of it was
+      headers, bodies and state
+  - [ ] Phase 0 (urgent, node only): stop storing every GRANDPA round forever (vendored
+        `sc-consensus-grandpa`), rounds of ~4 s instead of 1.35 s, growth test, disk alert. Target ~0.1 GB/day
+  - [ ] Phase 1 (node only): blocks only with transactions, plus a heartbeat; finality on the best block;
+        Solana observer on its own timer; idle GRANDPA rounds
+  - [ ] Phase 2 (Root calls): production cadence of attestations and of the Solana grid. Target ~10 MB/day
+  - [ ] Phase 3: evidence export (`.qvatt`/`.qvbind` files + manifest), a second archive node, then body
+        pruning on validators
 - [ ] First public testnet on AWS (4 validators, genesis validator set until validator-set
       management lands)
 - [ ] Public testnet, external audit of `pq-crypto`, first custodian pilot

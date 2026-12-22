@@ -114,6 +114,11 @@ authority-set change. With 10 validators that is ~50 KiB per ~51 minutes, so
 storage is negligible. Warp-sync proofs (8 MiB cap) are split across requests
 automatically.
 
+> **Correction (2026-12-22, public testnet).** The two paragraphs around this note are too
+> optimistic: rounds take 1.35 s, not 6 s, and `sc-consensus-grandpa` also keeps every concluded
+> round with its votes forever (~4 GB a day with 4 validators). See
+> [`M5-light-chain.md`](M5-light-chain.md).
+
 **Bandwidth.** Each round every validator gossips one prevote and one precommit,
 so a node receives ≈ 2N votes per round (6 s): ~24 KiB/s for N = 10, ~240 KiB/s
 for N = 100 with ML-DSA-87, before gossip redundancy. That is acceptable for
