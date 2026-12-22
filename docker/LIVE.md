@@ -162,6 +162,50 @@ by_chain.{bitcoin,ethereum,solana}}` (counted at the finalized block every 30 s)
 
 * Update: `cd /opt/quantum-vault && git pull`, then in the layout directory
   `docker compose pull && docker compose up -d` (gateway and validators one at a time).
+* Disk: a node stops itself below 1 GiB free (`--db-storage-threshold`). Growth should be
+  ~0.1 GB a day per node (`docs/design/M5-light-chain.md`); `docker system df -v` shows it.
 * Logs: `docker compose logs --tail 100 <service>`; metrics on `127.0.0.1:9615` (qv-1: 9615, qv-2: 9616, …).
 * Faucet: transfers from the sudo account (`qv-node pq-transfer`, `scripts/pq-transfer.sh` with `RPC=https://rpc.<domain>`).
 * A new genesis (new `--id`) is a new network: `docker compose down -v` on both hosts, new chain spec.
+
+### Removing the GRANDPA votes stored by v0.1.0 (and recovering from a full disk)
+
+v0.1.0 kept every finality vote forever (~4 GB a day per node). v0.1.1 does not, and
+`prune-grandpa-rounds` removes the old ones. Blocks, state, keys and the voters' own
+state stay: the chain goes on from its last block. **Never `docker compose down -v`.**
+
+Validators host. If the disk is full, the swap file is the room to work in (step 2):
+
+```bash
+cd /opt/quantum-vault/docker/validators
+docker compose stop
+
+# only if less than ~2 GB are free (df -h /)
+sudo swapoff /swapfile && sudo rm /swapfile
+
+docker compose pull                       # v0.1.1
+for i in 1 2 3 4; do
+  docker compose run --rm --no-deps qv-$i prune-grandpa-rounds \
+    --base-path=/data --chain=/qv/chainspec/qv-testnet.json || break
+done
+df -h /
+
+# if you removed the swap file
+sudo fallocate -l 4G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+
+docker compose up -d && docker compose logs -f --tail 20 qv-1      # best and finalized advancing
+```
+
+Gateway host:
+
+```bash
+cd /opt/quantum-vault/docker/gateway
+docker compose stop node
+docker compose pull node stats
+docker compose run --rm --no-deps node prune-grandpa-rounds --base-path=/data --chain=/qv/chainspec/qv-testnet.json
+docker compose up -d
+```
+
+Every line must end with `stored GRANDPA rounds removed`. If one fails, stop there: do not
+start that node and do not delete its volume; the others can start without it (3 of 4 are
+enough for finality).

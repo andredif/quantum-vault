@@ -13,6 +13,7 @@ SKIP_WASM_BUILD=1 cargo test                 # everything, runtime e2e included
 cargo test -p qv-pq-crypto -p qv-pq-substrate  # fast loop for crypto work (~30 s)
 cargo test --release -p qv-pq-p2p             # P2P KEM + identity (release: HQC is slow in debug)
 SKIP_WASM_BUILD=1 cargo test -p qv-p2p-tests  # two litep2p nodes over the PQ handshake
+scripts/check-db-growth.sh                    # a dev chain must not store GRANDPA rounds (after building qv-node)
 scripts/check-vendor.sh [--regen]             # vendored crates = upstream + vendor/<crate>.patch
 scripts/testnet.sh build|up|status|fault|relay|down # 4-validator Docker testnet (docker/README.md)
 docker build -f docker/Dockerfile.release -t ghcr.io/andredif/quantum-vault-node:testnet .  # public-testnet image (docker/node/README.md)
@@ -76,7 +77,7 @@ python3 tools/derive_reference.py "<mnemonic>" "<passphrase>" "//path" 0x01
 15. **Consensus signatures must stay deterministic** (GRANDPA re-signs stored
     votes). Never switch `QvKeystore` or `consensus_crypto!` to hedged ML-DSA.
 16. **`vendor/` holds patched upstream code** (`sp-consensus-grandpa`, `snow`,
-    `litep2p`, `sc-network`). Mark every change `QUANTUM VAULT PATCH`, regenerate
+    `litep2p`, `sc-network`, `sc-consensus-grandpa`). Mark every change `QUANTUM VAULT PATCH`, regenerate
     the patches with `scripts/check-vendor.sh --regen` and keep the script green
     (see `vendor/README.md`).
 17. **The P2P identity is ML-DSA-87 and is bound to the handshake hash.** Never
@@ -112,6 +113,8 @@ crates/pq-p2p/src/kem.rs         composite KEM ML-KEM-768 + HQC-3 (QvKem768h) + 
 crates/pq-p2p/src/identity.rs    ML-DSA-87 node identity, PeerId, post-handshake identity frame
 vendor/sp-consensus-grandpa/     patched upstream crate (ML-DSA GRANDPA keys); vendor/README.md
 vendor/snow, vendor/litep2p      Noise XXhfs + QvKem768h, ML-DSA node identity (crypto/mldsa.rs, crypto/noise/)
+vendor/sc-consensus-grandpa/     concluded rounds (all votes) are not stored forever
+node/src/db_prune.rs             `qv-node prune-grandpa-rounds`: remove those of an existing database
 vendor/sc-network/               node key -> ML-DSA identity, WebRTC refused
 crates/p2p-tests/tests/          end-to-end tests of the PQ handshake through litep2p's API
 docker/                          4-validator testnet: Dockerfile, docker-compose.yml (chain spec local4)

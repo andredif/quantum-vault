@@ -1,6 +1,7 @@
 # Design: a light chain (storage and traffic)
 
-Status: **proposal** (2026-12-22), nothing implemented. Decisions to take: §8.
+Status: **phase 0 implemented** (2026-12-22, results in §3), phases 1-3 are a
+**proposal**. Decisions to take: §8.
 
 A vault must be cheap to keep for decades. On its first day the public testnet
 (`QBind Testnet`, 4 validators on one host) wrote **5.3 GB per node** and filled
@@ -49,34 +50,57 @@ so **the gateway grows at the same rate**.
 `gossip_duration` is 333 ms (template value): GRANDPA precommits after 4 × 333 ms
 = 1.33 s, the measured round time. `M2-pq-finality.md` §5 assumed one round per 6 s
 block. Each round also rewrites the voter state (two rounds of votes, > 100 KB)
-several times; superseded copies and write-ahead logs waiting for compaction are
-the likely explanation of the unattributed part. To confirm from the per-column
-statistics in RocksDB's own log (`/data/chains/*/db/full/LOG`).
+several times. On a 4-validator network with the old node, RocksDB's write-ahead logs
+grew by ~27 MB a minute, ten times the rounds themselves. They are not a leak: RocksDB
+flushes them at 4 × its write buffers, ~0.8 GB with `--db-cache=128`, and a restart
+empties them. That explains part of the unattributed 1.2-1.7 GB, not all of it.
 
 The same rounds are the traffic: qv-1 logs a constant ~180 KB/s in each direction
 (~15 GB a day), with empty blocks.
 
-## 3. Phase 0 — stop the waste (node only, urgent)
+## 3. Phase 0 — stop the waste (node only) — implemented
 
-No runtime change, no new genesis, nodes can be updated one at a time.
+No runtime change, no new genesis; old and new nodes work together.
 
-1. **Do not store concluded rounds.** Vendor `sc-consensus-grandpa` (rule 16: patch
-   marked, `check-vendor.sh`), and make `write_concluded_round` a no-op. The voter's
-   own recovery data (`grandpa_completed_round`, last 2 rounds) is another key and
-   stays: it is what prevents a restarted validator from voting twice.
-2. **`gossip_duration` 333 ms → 1,000 ms** (one line): rounds of ~4 s, a third of
-   the votes, writes and traffic. Finality takes a few seconds more.
-3. **Regression test:** run the voter for some hundred rounds and assert that the
-   auxiliary column does not grow with the round number.
-4. **Metric and alert:** database size and free disk, in Prometheus.
+1. **Concluded rounds are not stored.** `sc-consensus-grandpa` is vendored (rule 16)
+   with `write_concluded_round` turned into a no-op. The voter's own recovery data
+   (`grandpa_completed_round`, last 2 rounds) is another key and stays: it is what
+   prevents a restarted validator from voting twice.
+2. **`gossip_duration` 333 ms → 1,000 ms**: rounds of 4 s.
+3. **`qv-node prune-grandpa-rounds`** removes the rounds of an existing database (node
+   stopped): it unlinks the table files that hold only rounds, deletes the rest,
+   compacts that column, and checks that the voter state is unchanged. Blocks, state
+   and votes in progress stay, so all validators can be pruned at once and the chain
+   goes on from its last block. This replaces the resync first proposed here.
+4. **Clean stop before the disk is full**: `sc-storage-monitor` (upstream) ends the node
+   when less than 1 GiB is free (`--db-storage-threshold`, MiB).
+5. **Visibility**: `qv_db_bytes` and `qv_disk_free_bytes` metrics, alerts under 5 GB free
+   or above 1 GB of growth a day.
+6. **Regression test**: `scripts/check-db-growth.sh` runs a dev chain and fails if its
+   database holds any round (it does fail with the old node).
 
-Expected: ~5.3 GB → **~0.1 GB a day** per node (headers + bodies).
+Measured on 4 local validators (`local4`, release build), same chain before and after:
 
-Existing databases: rather than a migration, each node is resynced from its peers,
-**one at a time** (stop, delete `/data/chains/<id>/db`, start, wait until synced).
-Deleting it drops the voter state, so never more than one validator at once
-(f = 1 of 4), and never the last good copy: keep qv-2 and the gateway until the
-others are back.
+| | old node | new node |
+|---|---:|---:|
+| a round | ~1.35 s | 4.0 s |
+| stored rounds | 596 in 15 min, 58.2 KB each | 0 |
+| table files | 35 MB, growing with the rounds | 3 MB, stable |
+| write-ahead logs (up to ~0.8 GB, then flat) | +27 MB/min | +8 MB/min |
+| gossip, each direction | ~140 KB/s | 35-90 KB/s |
+| finality behind the best block | 2 blocks | 2-3 blocks |
+
+Pruning took each of those databases from 367 MB to 3 MB; the four nodes then restarted
+together with the new binary, and blocks and finality went on from #134.
+
+A full disk was reproduced too (old node on a 60 MB filesystem): same voter error as on
+the testnet, and at restart the misleading `Column families not opened: col12, …` —
+`kvdb-rocksdb` retries after any error and reports the second one. Nothing was corrupted:
+with free space back, the command pruned the database and the node went on. It does need
+some room to open the database (it failed with 0 bytes free): see `docker/LIVE.md`.
+
+Expected on the testnet: from ~5.3 GB to **~0.1 GB a day** per node (headers + bodies),
+plus at most ~0.8 GB of write-ahead logs that do not accumulate.
 
 ## 4. Phase 1 — blocks only when there is something to record (node only)
 
@@ -165,7 +189,7 @@ Per node and per day, 4 validators. Estimates from the measurements of §1.
 | after | GRANDPA rounds | headers | bodies | total | a year |
 |---|---:|---:|---:|---:|---:|
 | today | ~5,200 MB | 68 MB | 28 MB | ~5,300 MB | ~1.9 TB |
-| phase 0 | constant | 68 MB | 28 MB | ~100 MB | ~35 GB |
+| phase 0 (done) | constant | 68 MB | 28 MB | ~100 MB | ~35 GB |
 | phase 1 | constant | ~5 MB | 28 MB | ~35 MB | ~12 GB |
 | phase 2 | constant | ~4 MB | ~5-6 MB | **~10 MB** | **~3.5 GB** |
 | phase 3, validators | constant | ~4 MB | 30-day window | ~4 MB | ~1.5 GB |
@@ -179,8 +203,8 @@ research) or fewer signers per attestation. Not needed now.
 
 | | question | proposal |
 |---|---|---|
-| 1 | phase 0 now, before anything else | **yes**; validators stay stopped until the fixed image is ready |
-| 2 | `gossip_duration` | **1,000 ms** |
+| 1 | phase 0 now, before anything else | **approved 2026-12-22**, implemented |
+| 2 | `gossip_duration` | **1,000 ms**, approved 2026-12-22 |
 | 3 | heartbeat of empty blocks | **10 minutes** |
 | 4 | testnet cadence | **production values** (6 / 8 / 9,000 slots) |
 | 5 | gateway: state of every old block | **keep for now** (small; measure after phase 1), it makes any past proof reproducible |
