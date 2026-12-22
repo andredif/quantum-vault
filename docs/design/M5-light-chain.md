@@ -146,10 +146,15 @@ and attestation). The testnet runs the *test* presets, which attest everything:
 |---|---|---|
 | Bitcoin | every block: ~144 a day, 7 MB | every 6: 24 a day, 1.2 MB |
 | Ethereum | every finalized checkpoint: ~225 a day, 11 MB | every 8: 28 a day, 1.4 MB |
-| Solana | grid of 150 slots: up to 1,440 a day, **144 MB** | 9,000 slots: 24 a day, 2.4 MB |
+| Solana | grid of 150 slots: up to ~2,600 a day, **~260 MB** (see below) | ~1 h: 16,000 slots: ~25 a day, 2.5 MB |
 
 Solana is cheap today only because most observations fail (HTTP 413 from the
-provider). **Fixing the provider without changing the grid would add ~140 MB a day.**
+provider): 9 checkpoints in the last hour measured, instead of ~110. **Fixing the provider
+without changing the grid would add ~240 MB a day.**
+
+> **Slot time (measured 2026-12-22).** Solana mainnet went from slot 484,614,750 to 484,740,750
+> in 7.6 hours: ~0.22 s a slot, not the 0.4 s this design and `M3-solana.md` assumed. A grid of
+> 150 slots is therefore ~33 s, and the 9,000 slots planned for "one hour" are ~33 minutes.
 
 Nothing is lost by attesting less often: each attestation signs an MMR root that
 covers every earlier checkpoint. Only the age of the newest attested one changes
@@ -206,7 +211,7 @@ research) or fewer signers per attestation. Not needed now.
 | 1 | phase 0 now, before anything else | **approved 2026-12-22**, implemented |
 | 2 | `gossip_duration` | **1,000 ms**, approved 2026-12-22 |
 | 3 | heartbeat of empty blocks | **10 minutes** |
-| 4 | testnet cadence | **production values** (6 / 8 / 9,000 slots) |
+| 4 | testnet cadence | **production values** (6 / 8 / 16,000 slots) |
 | 5 | gateway: state of every old block | **keep for now** (small; measure after phase 1), it makes any past proof reproducible |
 | 6 | body window on validators | **30 days**, only once two archives and the export exist |
 
