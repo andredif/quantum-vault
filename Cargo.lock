@@ -5504,8 +5504,6 @@ dependencies = [
 [[package]]
 name = "kvdb-rocksdb"
 version = "0.21.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "739ac938a308a9a8b6772fd1d840fd9c0078f9c74fe294feaf32faae727102cc"
 dependencies = [
  "kvdb",
  "num_cpus",
@@ -8839,6 +8837,7 @@ dependencies = [
  "futures",
  "hex",
  "jsonrpsee 0.24.11",
+ "kvdb-rocksdb",
  "log",
  "pallet-checkpoints",
  "pallet-key-binding",

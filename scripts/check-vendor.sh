@@ -14,6 +14,7 @@ snow 0.9.7
 litep2p 0.17.0
 sc-network 0.62.0
 sc-consensus-grandpa 0.47.0
+kvdb-rocksdb 0.21.0
 "
 # Files of the published package that are kept in vendor/ (the rest is tests,
 # benches, examples and docs, not needed to build the crate).

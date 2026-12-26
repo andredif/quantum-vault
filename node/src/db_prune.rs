@@ -196,4 +196,39 @@ mod tests {
 		assert!(dir_size(&dir) < before / 10, "{} -> {}", before, dir_size(&dir));
 		std::fs::remove_dir_all(&dir).unwrap();
 	}
+
+	/// The vendored `kvdb-rocksdb` bounds both logs. The workload is a validator's: the
+	/// voter state rewritten all the time, and columns so quiet that they never flush by
+	/// themselves (they are what keeps old write-ahead logs alive).
+	#[test]
+	fn write_ahead_and_text_logs_are_bounded() {
+		let dir = std::env::temp_dir().join(format!("qv-logs-{}", std::process::id()));
+		let _ = std::fs::remove_dir_all(&dir);
+		let mut config = kvdb_rocksdb::DatabaseConfig::with_columns(13);
+		config.create_if_missing = true;
+		// `sc-client-db`'s split of `--db-cache=128`.
+		config.memory_budget = (0..13).map(|c| (c, if c == 1 { 115 } else { 1 })).collect();
+		let db = kvdb_rocksdb::Database::open(&config, &dir).unwrap();
+		for i in 0u64..3000 {
+			let mut tx = db.transaction();
+			tx.put(8, VOTER_STATE, &vec![i as u8; 130_000]);
+			tx.put(3, &i.to_be_bytes(), b"quiet column");
+			db.write(tx).unwrap();
+		}
+		let size = |pick: &dyn Fn(&str) -> bool| -> u64 {
+			std::fs::read_dir(&dir)
+				.unwrap()
+				.flatten()
+				.filter(|e| pick(&e.file_name().to_string_lossy()))
+				.filter_map(|e| e.metadata().ok())
+				.map(|m| m.len())
+				.sum()
+		};
+		let (wal, text) = (size(&|n| n.ends_with(".log")), size(&|n| n.starts_with("LOG")));
+		drop(db);
+		std::fs::remove_dir_all(&dir).unwrap();
+		// 390 MB were written.
+		assert!(wal < 80 << 20, "write-ahead logs: {}", mib(wal));
+		assert!(text < 1 << 20, "text log: {}", mib(text));
+	}
 }

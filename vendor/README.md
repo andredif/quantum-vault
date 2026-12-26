@@ -1,6 +1,6 @@
 # Vendored crates
 
-Quantum Vault patches **five** upstream crates. Everything else comes unmodified
+Quantum Vault patches **six** upstream crates. Everything else comes unmodified
 from crates.io at polkadot-sdk **stable2611**.
 
 | crate | upstream version | why | patch |
@@ -10,6 +10,7 @@ from crates.io at polkadot-sdk **stable2611**.
 | `litep2p` | 0.17.0 (stable2611) | P2P handshake `XXhfs` (X25519 + ML-KEM-768 + HQC-3), ML-DSA-87 node identity, WebRTC refused | [`litep2p.patch`](litep2p.patch) |
 | `sc-network` | 0.62.0 (stable2611) | node key → ML-DSA-87 identity, WebRTC addresses refused | [`sc-network.patch`](sc-network.patch) |
 | `sc-consensus-grandpa` | 0.47.0 (stable2611) | concluded rounds (all the votes) are not stored forever | [`sc-consensus-grandpa.patch`](sc-consensus-grandpa.patch) |
+| `kvdb-rocksdb` | 0.21.0 | RocksDB's write-ahead and text logs are bounded | [`kvdb-rocksdb.patch`](kvdb-rocksdb.patch) |
 
 They are wired in through `[patch.crates-io]` in the root `Cargo.toml`, so every
 crate that depends on them uses the patched copy. Each vendored directory holds
@@ -84,6 +85,17 @@ mean patching `sc-cli` too); its content is a random 32-byte seed either way.
    public testnet ([`docs/design/M5-light-chain.md`](../docs/design/M5-light-chain.md)).
    The voter's recovery state (`grandpa_completed_round`) is untouched. When upgrading,
    check that nothing upstream has started to read these keys.
+
+### kvdb-rocksdb
+
+1. `max_total_wal_size` defaults to 64 MiB (upstream: unset, i.e. 4 × all write buffers;
+   ~2.2 GB of write-ahead logs per validator measured on the testnet).
+2. RocksDB's text log keeps warnings and errors only and is limited to 16 MB (upstream:
+   every flush, no limit; ~135 MB a day in a simulation of a validator).
+
+`sc-client-db` gives no way to set either. The on-disk format does not change: nodes
+with and without the patch open the same database. Test: `write_ahead_and_text_logs_are_bounded`
+(`node/src/db_prune.rs`).
 
 `scripts/check-db-growth.sh` runs a dev chain and fails if rounds are stored again.
 `qv-node prune-grandpa-rounds` removes those of older databases.

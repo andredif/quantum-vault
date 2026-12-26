@@ -1,0 +1,47 @@
+diff -ruN a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -35,15 +35,6 @@
+ name = "kvdb_rocksdb"
+ path = "src/lib.rs"
+ 
+-[[example]]
+-name = "memtest"
+-path = "examples/memtest.rs"
+-
+-[[bench]]
+-name = "bench_read_perf"
+-path = "benches/bench_read_perf.rs"
+-harness = false
+-
+ [dependencies.kvdb]
+ version = "0.13"
+ 
+diff -ruN a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -240,7 +240,11 @@
+ 			keep_log_file_num: 1,
+ 			enable_statistics: false,
+ 			secondary: None,
+-			max_total_wal_size: None,
++			// QUANTUM VAULT PATCH: upstream leaves RocksDB's default, 4 × all the write
++			// buffers. GRANDPA rewrites its voter state (~130 KB of ML-DSA-87 votes)
++			// several times per round, and the logs grew to ~2.2 GB per node
++			// (docs/design/M5-light-chain.md).
++			max_total_wal_size: Some(64 * MB as u64),
+ 			create_if_missing: true,
+ 		}
+ 	}
+@@ -288,6 +292,11 @@
+ 	}
+ 	opts.set_bytes_per_sync(1 * MB as u64);
+ 	opts.set_keep_log_file_num(1);
++	// QUANTUM VAULT PATCH: RocksDB's own text log (`LOG`) describes every flush and
++	// compaction and is rotated only when the database is opened: ~135 MB a day on a
++	// validator. Warnings and errors only, and at most 16 MB.
++	opts.set_log_level(rocksdb::LogLevel::Warn);
++	opts.set_max_log_file_size(16 * MB);
+ 	opts.increase_parallelism(cmp::max(1, num_cpus::get() as i32 / 2));
+ 	if let Some(m) = config.max_total_wal_size {
+ 		opts.set_max_total_wal_size(m);

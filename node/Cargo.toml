@@ -93,6 +93,8 @@ qv-binding = { workspace = true, default-features = true }
 sp-consensus-grandpa = { workspace = true, default-features = true }
 finality-grandpa = { version = "0.16.3", features = ["derive-codec"] }
 serde_json = { workspace = true, default-features = true }
+# The node's database layer (vendored): its log limits are tested in db_prune.rs.
+kvdb-rocksdb = "0.21"
 
 [build-dependencies]
 substrate-build-script-utils = { workspace = true, default-features = true }

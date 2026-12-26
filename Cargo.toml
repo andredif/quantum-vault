@@ -2,7 +2,7 @@
 resolver = "2"
 members = ["crates/pq-crypto", "crates/binding", "crates/tx", "crates/proof", "crates/pq-substrate", "crates/pq-p2p", "crates/p2p-tests", "crates/wallet-core", "pallets/checkpoints", "pallets/key-binding", "runtime", "node", "wallet"]
 # Patched upstream crates (see vendor/README.md): used via [patch.crates-io], not members.
-exclude = ["vendor/sp-consensus-grandpa", "vendor/snow", "vendor/litep2p", "vendor/sc-network", "vendor/sc-consensus-grandpa"]
+exclude = ["vendor/sp-consensus-grandpa", "vendor/snow", "vendor/litep2p", "vendor/sc-network", "vendor/sc-consensus-grandpa", "vendor/kvdb-rocksdb"]
 
 [workspace.package]
 edition = "2024"
@@ -158,3 +158,4 @@ snow = { path = "vendor/snow" }
 litep2p = { path = "vendor/litep2p" }
 sc-network = { path = "vendor/sc-network" }
 sc-consensus-grandpa = { path = "vendor/sc-consensus-grandpa" }
+kvdb-rocksdb = { path = "vendor/kvdb-rocksdb" }
