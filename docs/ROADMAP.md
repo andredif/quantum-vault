@@ -196,7 +196,10 @@ Design: [`docs/design/M4-key-bindings.md`](design/M4-key-bindings.md)
   - [x] Phase 0 (node only, 2026-12-22): GRANDPA rounds are no longer stored forever (vendored
         `sc-consensus-grandpa`), rounds of 4 s instead of 1.35 s, `qv-node prune-grandpa-rounds` for existing
         databases, clean stop before the disk is full, size metrics and alerts, `scripts/check-db-growth.sh`
-  - [ ] Phase 0 live: public testnet pruned and restarted on v0.1.1, growth under ~0.1 GB/day confirmed
+  - [x] Phase 0 live (2026-12-26): public testnet pruned and restarted on v0.1.1; chain data grows by ~105 MB/day
+        per node (53,142 blocks measured)
+  - [x] Database logs bounded (v0.1.2): vendored `kvdb-rocksdb`, write-ahead logs up to 64 MiB (were ~2.2 GB per
+        node), RocksDB's text log up to 16 MB (was growing without limit)
   - [ ] Phase 1 (node only): blocks only with transactions, plus a heartbeat; finality on the best block;
         Solana observer on its own timer; idle GRANDPA rounds
   - [ ] Phase 2 (Root calls): production cadence of attestations and of the Solana grid. Target ~10 MB/day

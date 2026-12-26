@@ -51,9 +51,9 @@ so **the gateway grows at the same rate**.
 = 1.33 s, the measured round time. `M2-pq-finality.md` §5 assumed one round per 6 s
 block. Each round also rewrites the voter state (two rounds of votes, > 100 KB)
 several times. On a 4-validator network with the old node, RocksDB's write-ahead logs
-grew by ~27 MB a minute, ten times the rounds themselves. They are not a leak: RocksDB
-flushes them at 4 × its write buffers, ~0.8 GB with `--db-cache=128`, and a restart
-empties them. That explains part of the unattributed 1.2-1.7 GB, not all of it.
+grew by ~27 MB a minute, ten times the rounds themselves. They are not a leak: they
+rise and fall, and a restart empties them. But they do not stop at the ~0.8 GB first
+written here: the testnet's validators held ~2.2 GB each (§3.1).
 
 The same rounds are the traffic: qv-1 logs a constant ~180 KB/s in each direction
 (~15 GB a day), with empty blocks.
@@ -86,7 +86,7 @@ Measured on 4 local validators (`local4`, release build), same chain before and 
 | a round | ~1.35 s | 4.0 s |
 | stored rounds | 596 in 15 min, 58.2 KB each | 0 |
 | table files | 35 MB, growing with the rounds | 3 MB, stable |
-| write-ahead logs (up to ~0.8 GB, then flat) | +27 MB/min | +8 MB/min |
+| write-ahead logs (limited later, §3.1) | +27 MB/min | +8 MB/min |
 | gossip, each direction | ~140 KB/s | 35-90 KB/s |
 | finality behind the best block | 2 blocks | 2-3 blocks |
 
@@ -99,8 +99,26 @@ the testnet, and at restart the misleading `Column families not opened: col12, �
 with free space back, the command pruned the database and the node went on. It does need
 some room to open the database (it failed with 0 bytes free): see `docker/LIVE.md`.
 
-Expected on the testnet: from ~5.3 GB to **~0.1 GB a day** per node (headers + bodies),
-plus at most ~0.8 GB of write-ahead logs that do not accumulate.
+Expected on the testnet: from ~5.3 GB to **~0.1 GB a day** per node (headers + bodies).
+
+### 3.1 Four days later: the database's own logs
+
+2026-12-26, v0.1.1, 53,142 blocks after the restart. Per validator:
+
+| | size | growth |
+|---|---:|---|
+| table files (the chain) | 487 MB | ~105 MB a day, as expected |
+| write-ahead logs (`*.log`) | ~2,180 MB | rise and fall, do not accumulate |
+| the rest of the volume | ~600 MB | not listed on the host; matches the text log below |
+
+The chain is as light as planned, its database was not. A simulation with the node's exact
+RocksDB settings and a validator's write pattern (3.7 days, 80,000 rounds) gives 427 MB of
+tables, write-ahead logs that swing between 0.4 and more than 1.6 GB, and a **text log,
+`LOG`, of ~500 MB**: RocksDB describes every flush in it and never rotates it while it runs.
+
+`sc-client-db` cannot configure either, so `kvdb-rocksdb` is vendored (v0.1.2): write-ahead
+logs up to 64 MiB, text log with warnings only and up to 16 MB. Same simulation: 65 MB and
+11 MB. The on-disk format is unchanged. `write_ahead_and_text_logs_are_bounded` guards it.
 
 ## 4. Phase 1 — blocks only when there is something to record (node only)
 

@@ -77,7 +77,8 @@ python3 tools/derive_reference.py "<mnemonic>" "<passphrase>" "//path" 0x01
 15. **Consensus signatures must stay deterministic** (GRANDPA re-signs stored
     votes). Never switch `QvKeystore` or `consensus_crypto!` to hedged ML-DSA.
 16. **`vendor/` holds patched upstream code** (`sp-consensus-grandpa`, `snow`,
-    `litep2p`, `sc-network`, `sc-consensus-grandpa`). Mark every change `QUANTUM VAULT PATCH`, regenerate
+    `litep2p`, `sc-network`, `sc-consensus-grandpa`,
+    `kvdb-rocksdb`). Mark every change `QUANTUM VAULT PATCH`, regenerate
     the patches with `scripts/check-vendor.sh --regen` and keep the script green
     (see `vendor/README.md`).
 17. **The P2P identity is ML-DSA-87 and is bound to the handshake hash.** Never
@@ -114,6 +115,7 @@ crates/pq-p2p/src/identity.rs    ML-DSA-87 node identity, PeerId, post-handshake
 vendor/sp-consensus-grandpa/     patched upstream crate (ML-DSA GRANDPA keys); vendor/README.md
 vendor/snow, vendor/litep2p      Noise XXhfs + QvKem768h, ML-DSA node identity (crypto/mldsa.rs, crypto/noise/)
 vendor/sc-consensus-grandpa/     concluded rounds (all votes) are not stored forever
+vendor/kvdb-rocksdb/             RocksDB write-ahead logs <= 64 MiB, text log <= 16 MB
 node/src/db_prune.rs             `qv-node prune-grandpa-rounds`: remove those of an existing database
 vendor/sc-network/               node key -> ML-DSA identity, WebRTC refused
 crates/p2p-tests/tests/          end-to-end tests of the PQ handshake through litep2p's API

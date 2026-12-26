@@ -168,6 +168,23 @@ by_chain.{bitcoin,ethereum,solana}}` (counted at the finalized block every 30 s)
 * Faucet: transfers from the sudo account (`qv-node pq-transfer`, `scripts/pq-transfer.sh` with `RPC=https://rpc.<domain>`).
 * A new genesis (new `--id`) is a new network: `docker compose down -v` on both hosts, new chain spec.
 
+### Database logs before v0.1.2
+
+Up to v0.1.1 RocksDB's own logs take 2-3 GB per node, and part of them grows for ever.
+A restart empties them; v0.1.2 limits them to less than 100 MB. Update one validator at a time,
+so that finality goes on (gateway: `docker compose pull node stats && docker compose up -d`):
+
+```bash
+cd /opt/quantum-vault/docker/validators
+docker compose pull
+for i in 1 2 3 4; do
+  docker compose up -d --no-deps qv-$i
+  until [ "$(docker inspect -f '{{.State.Health.Status}}' qv-$i)" = healthy ]; do sleep 5; done
+  sleep 60
+done
+docker compose up -d        # the relayers
+```
+
 ### Removing the GRANDPA votes stored by v0.1.0 (and recovering from a full disk)
 
 v0.1.0 kept every finality vote forever (~4 GB a day per node). v0.1.1 does not, and
