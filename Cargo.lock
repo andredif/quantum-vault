@@ -8839,6 +8839,7 @@ dependencies = [
  "jsonrpsee 0.24.11",
  "kvdb-rocksdb",
  "log",
+ "pallet-balances",
  "pallet-checkpoints",
  "pallet-key-binding",
  "pallet-staking",

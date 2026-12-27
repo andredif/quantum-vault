@@ -8,6 +8,7 @@ mod db_prune;
 mod attestation;
 mod btc_relay;
 mod eth_relay;
+mod faucet;
 mod monitoring;
 mod sol_rpc;
 mod pq_tools;

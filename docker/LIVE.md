@@ -83,7 +83,7 @@ cp .env.example .env && nano .env                                     # QV_DOMAI
 docker compose run --rm --no-deps node init-node-key /dns4/rpc.<domain>/tcp/30333   # prints the gateway bootnode
 ```
 
-The sudo key (faucet, runtime upgrades) should not live on a server: create it on your
+The sudo key (runtime upgrades, funding the faucet) should not live on a server: create it on your
 own machine with the image (`docker run --rm -v "$PWD/keys:/keys" <image> new-account sudo`,
 in an empty `keys` directory owned by uid 1000) and keep the mnemonic offline.
 
@@ -165,8 +165,39 @@ by_chain.{bitcoin,ethereum,solana}}` (counted at the finalized block every 30 s)
 * Disk: a node stops itself below 1 GiB free (`--db-storage-threshold`). Growth should be
   ~0.1 GB a day per node (`docs/design/M5-light-chain.md`); `docker system df -v` shows it.
 * Logs: `docker compose logs --tail 100 <service>`; metrics on `127.0.0.1:9615` (qv-1: 9615, qv-2: 9616, …).
-* Faucet: transfers from the sudo account (`qv-node pq-transfer`, `scripts/pq-transfer.sh` with `RPC=https://rpc.<domain>`).
 * A new genesis (new `--id`) is a new network: `docker compose down -v` on both hosts, new chain spec.
+
+### Faucet
+
+`qv-node faucet` gives each new wallet 1 UNIT, once, from an account of its own on the
+gateway. The Binding page offers it when the wallet's fee account is empty. On the gateway:
+
+```bash
+cd /opt/quantum-vault && git pull && cd docker/gateway
+docker compose pull && docker compose up -d      # an image that has `qv-node faucet`
+bash init-faucet.sh                              # creates the account, prints its address
+bash deploy-webapp.sh                            # only the first time: the web app learns its URL
+```
+
+(pass `deploy-webapp.sh` the same URL and branch as always). Then, on **your own machine**,
+send the coins from the sudo wallet to the printed address: from QBind Wallet if it holds the
+sudo account, or
+
+```bash
+RPC=https://rpc.<domain> scripts/pq-transfer.sh "<sudo secret URI>" <faucet address> 100000   # in UNIT
+```
+
+* State: `curl -s https://api.<domain>/faucet` (balance in plancks, `available`), and
+  `docker compose logs faucet` (one line per payment, `EMPTY` when it needs a refill).
+* Limits: one payment per account for ever; 3 per IP address and 1,000 in all in 24 hours
+  (`QV_FAUCET_PER_IP`, `QV_FAUCET_PER_DAY` in `.env`, then `docker compose up -d faucet`).
+  Accounts are free to create, so these two are what stops a script from emptying it.
+* The volume `faucet-data` holds the ledger of who was paid: deleting it lets everybody ask again.
+  A new genesis needs an empty ledger (`docker compose down -v` does it).
+* Nobody else may send transactions from the faucet's account: its nonces tell the faucet
+  which payments arrived.
+* Off (mainnet): remove `faucet` from `COMPOSE_PROFILES`, `docker compose rm -sf faucet`, set
+  `QV_FAUCET_URL=` (empty) and run `deploy-webapp.sh`.
 
 ### Database logs before v0.1.2
 

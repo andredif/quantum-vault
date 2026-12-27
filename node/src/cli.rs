@@ -93,4 +93,7 @@ pub enum Subcommand {
 
 	/// Serve chain statistics (JSON + Server-Sent Events) for the website.
 	StatsApi(crate::stats_api::StatsApiCmd),
+
+	/// Serve a testnet faucet: one payment per account (HTTP API for the website).
+	Faucet(crate::faucet::FaucetCmd),
 }

@@ -126,6 +126,7 @@ docker/gateway/                  launch layout: archive node + public RPC + stat
 docker/aws-user-data.sh          EC2 user data, QV_LAYOUT=node|validators|gateway
 docker/LIVE.md                   go-live runbook (two t3.medium hosts)
 node/src/stats_api.rs            `qv-node stats-api`: cached chain statistics, /stats + /events (SSE)
+node/src/faucet.rs               `qv-node faucet`: one payment per account, ledger written before submitting (docker/gateway/init-faucet.sh)
 docker/Dockerfile.release        self-contained image (builds qv-node + qv-wallet, bakes testnet/chainspecs/)
 node/src/testnet.rs              --validator-key-file, `testnet-validator` descriptors, `testnet-spec` (genesis from local4 preset)
 testnet/chainspecs/              raw chain specs of public networks (qv-testnet.json)

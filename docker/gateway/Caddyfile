@@ -33,9 +33,15 @@ rpc.{$QV_DOMAIN} {
 	reverse_proxy node:9944
 }
 
-# Statistics API: /stats (JSON), /events (Server-Sent Events, never buffered).
+# Statistics API: /stats (JSON), /events (Server-Sent Events, never buffered),
+# and the testnet faucet (it trusts the X-Forwarded-For that Caddy sets).
 api.{$QV_DOMAIN} {
-	reverse_proxy stats:8080 {
-		flush_interval -1
+	handle /faucet {
+		reverse_proxy faucet:8081
+	}
+	handle {
+		reverse_proxy stats:8080 {
+			flush_interval -1
+		}
 	}
 }

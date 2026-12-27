@@ -3,11 +3,12 @@
 #
 #   node          archive node (not a validator): serves RPC, is a bootnode
 #   stats         `qv-node stats-api`: cached chain statistics for the website
+#   faucet        `qv-node faucet`: 1 UNIT per new wallet (profile `faucet`, init-faucet.sh)
 #   caddy         TLS (Let's Encrypt) for the three names below
 #
 #   https://<QV_DOMAIN>          website: starter page (./site) or the web app (deploy-webapp.sh)
 #   wss://rpc.<QV_DOMAIN>        public JSON-RPC (safe methods), wallets and the Binding page
-#   https://api.<QV_DOMAIN>      /stats (JSON) and /events (Server-Sent Events)
+#   https://api.<QV_DOMAIN>      /stats (JSON) and /events (Server-Sent Events), /faucet
 #
 # DNS: A records for <QV_DOMAIN>, www, rpc and api -> this host's Elastic IP.
 # Open ports: 80, 443, 30333. Guide: docker/LIVE.md.
@@ -56,6 +57,28 @@ services:
       start_period: 60s
     logging: *logging
 
+  # Testnet faucet (profile `faucet`, set up by init-faucet.sh). It holds its own account,
+  # never the sudo key. The ledger in `faucet-data` remembers who was paid: keep the volume.
+  faucet:
+    profiles: [faucet]
+    image: *image
+    container_name: qv-faucet
+    restart: unless-stopped
+    init: true
+    depends_on: [node]
+    command: ["faucet"]
+    environment:
+      QV_NODE_RPC: http://node:9944
+      QV_FAUCET_PER_IP: ${QV_FAUCET_PER_IP:-3}
+      QV_FAUCET_PER_DAY: ${QV_FAUCET_PER_DAY:-1000}
+    volumes: ["faucet-data:/data", "./keys/faucet:/keys:ro"]
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:8081/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
+    logging: *logging
+
   # The web app (profile `webapp`, built from ./webapp-src by deploy-webapp.sh). Its VITE_*
   # values are inlined at build time: change them in .env, then run deploy-webapp.sh again.
   webapp:
@@ -68,6 +91,7 @@ services:
         VITE_QV_NETWORK_NAME: ${QV_NETWORK_NAME:-Quantum Vault Testnet}
         VITE_QV_GENESIS: ${QV_GENESIS:-}
         VITE_QV_GRANDPA_SET_HASH: ${QV_GRANDPA_SET_HASH:-}
+        VITE_QV_FAUCET_URL: ${QV_FAUCET_URL-https://api.${QV_DOMAIN:-localhost}/faucet}
         VITE_QV_WALLET_CHROME_URL: ${QV_WALLET_CHROME_URL:-}
         VITE_QV_WALLET_FIREFOX_URL: ${QV_WALLET_FIREFOX_URL:-}
     image: qv-webapp:local
@@ -95,5 +119,6 @@ services:
 
 volumes:
   node-data: {}
+  faucet-data: {}
   caddy-data: {}
   caddy-config: {}

@@ -26,7 +26,12 @@ set_env() { # key value
 	if grep -q "^$1=" .env; then sed -i "s|^$1=.*|$1=$2|" .env; else echo "$1=$2" >> .env; fi
 }
 set_env QV_SITE webapp
-set_env COMPOSE_PROFILES webapp
+# Keep the other profiles (init-faucet.sh adds `faucet`).
+profiles=$(sed -n 's/^COMPOSE_PROFILES=//p' .env)
+case ",$profiles," in
+*,webapp,*) ;;
+*) set_env COMPOSE_PROFILES "${profiles:+$profiles,}webapp" ;;
+esac
 
 docker compose build webapp
 docker compose up -d webapp caddy

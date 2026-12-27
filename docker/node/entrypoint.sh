@@ -6,6 +6,7 @@
 #   init-node-key [ADDR]         create /keys/node.key (fixed PeerId) and print the bootnode
 #   new-account NAME             create an ML-DSA-65 account in /keys/NAME.suri
 #   relay-btc | relay-eth        Bitcoin / Ethereum relayer, signer from /keys/relayer.suri
+#   faucet                       testnet faucet, account from /keys/faucet.suri, ledger in /data
 #   <anything else>              passed to qv-node (e.g. `testnet-spec …`, `--help`)
 #
 # Variables of `run` (see docker/node/.env.example):
@@ -139,5 +140,9 @@ relay-btc)
 relay-eth)
 	exec qv-node eth-relay --node="${QV_NODE_RPC:-http://node:9944}" \
 		--beacon="${QV_BEACON:-https://ethereum-beacon-api.publicnode.com}" --suri="$(relayer_suri)" --interval=60 ;;
+faucet)
+	exec qv-node faucet --node="${QV_NODE_RPC:-http://node:9944}" --behind-proxy \
+		--suri-file="$KEYS/faucet.suri" --ledger=/data/faucet-ledger.jsonl \
+		--per-ip="${QV_FAUCET_PER_IP:-3}" --per-day="${QV_FAUCET_PER_DAY:-1000}" "$@" ;;
 *) exec qv-node "$cmd" "$@" ;;
 esac
