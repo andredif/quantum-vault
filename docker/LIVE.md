@@ -162,6 +162,8 @@ by_chain.{bitcoin,ethereum,solana}}` (counted at the finalized block every 30 s)
 
 * Update: `cd /opt/quantum-vault && git pull`, then in the layout directory
   `docker compose pull && docker compose up -d` (gateway and validators one at a time).
+  On the gateway name the services, `docker compose pull node stats caddy`: the web app image is
+  built there, and a plain `pull` stops on it.
 * Disk: a node stops itself below 1 GiB free (`--db-storage-threshold`). Growth should be
   ~0.1 GB a day per node (`docs/design/M5-light-chain.md`); `docker system df -v` shows it.
 * Logs: `docker compose logs --tail 100 <service>`; metrics on `127.0.0.1:9615` (qv-1: 9615, qv-2: 9616, …).
@@ -174,7 +176,7 @@ gateway. The Binding page offers it when the wallet's fee account is empty. On t
 
 ```bash
 cd /opt/quantum-vault && git pull && cd docker/gateway
-docker compose pull && docker compose up -d      # an image that has `qv-node faucet`
+docker compose pull node stats caddy && docker compose up -d   # an image that has `qv-node faucet`
 bash init-faucet.sh                              # creates the account, prints its address
 bash deploy-webapp.sh                            # only the first time: the web app learns its URL
 ```
