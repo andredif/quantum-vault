@@ -78,8 +78,8 @@ are out of scope for M4.
   Ethereum, whose addresses are hashes; always for Solana). For an unexposed address a
   quantum attacker has nothing to attack, which makes its binding stronger evidence.
   **But the binding itself exposes the key**: the ECDSA signature is public and the key
-  can be recovered from it. The Binding page therefore asks for an explicit
-  confirmation before a Bitcoin or Ethereum address signs (2026-12-29).
+  can be recovered from it. The Binding page does not warn about this on the testnet
+  (decision of 2026-12-29); to decide again before mainnet.
 
 ## 5. The wallet
 

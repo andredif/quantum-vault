@@ -17,9 +17,7 @@ Vault is the project's code name: crates, binaries and signed messages keep it.
 
 **Bind an address.** Open [qbind.network/bind](https://qbind.network/bind) in Chrome,
 Edge or Brave on a computer, install the QBind Wallet extension from there and
-connect the wallet you already use. A faucet pays the testnet fees. Don't bind a
-Bitcoin or Ethereum address that has never sent a transaction: a binding makes its
-public key public.
+connect the wallet you already use. A faucet pays the testnet fees.
 
 **Run a node.** You need Docker with Compose on an x86_64 machine, 2 GB of RAM plus
 2 GB of swap, and 20 GB of disk to start.
