@@ -1,9 +1,56 @@
-# quantum-vault
+# QBind
 
-A Substrate-based, post-quantum blockchain that acts as a **vault of
-ownership evidence** for Bitcoin, Ethereum and Solana.
+**Prove you owned it before quantum arrived.** QBind is a post-quantum blockchain
+that timestamps who controls a Bitcoin, Ethereum or Solana address, while today's
+signatures still prove it.
 
-Quantum Vault does not take custody of assets and does not bridge them. It
+[Website](https://qbind.network) ·
+[Bind an address](https://qbind.network/bind) ·
+[Live network](https://qbind.network/network) ·
+[How it works](https://qbind.network/technology) ·
+[@QBind_network on X](https://x.com/QBind_network)
+
+This repository holds the chain, its runtime and the command-line wallet. Quantum
+Vault is the project's code name: crates, binaries and signed messages keep it.
+
+## Try it
+
+**Bind an address.** Open [qbind.network/bind](https://qbind.network/bind) in Chrome,
+Edge or Brave on a computer, install the QBind Wallet extension from there and
+connect the wallet you already use. A faucet pays the testnet fees. Don't bind a
+Bitcoin or Ethereum address that has never sent a transaction: a binding makes its
+public key public.
+
+**Run a node.** You need Docker with Compose on an x86_64 machine, 2 GB of RAM plus
+2 GB of swap, and 20 GB of disk to start.
+
+```bash
+mkdir -p qbind-node/chainspec && cd qbind-node
+curl -fsSLO https://raw.githubusercontent.com/andredif/quantum-vault/main/docker/node/docker-compose.yml
+curl -fsSL  https://raw.githubusercontent.com/andredif/quantum-vault/main/docker/node/.env.example -o .env
+curl -fsSL  https://qbind.network/chainspec/qv-testnet.json -o chainspec/qv-testnet.json
+echo "d19a81fa998627d183713bcfbb9864c86ae968923dabcf39c8cbcbab431d19d1  chainspec/qv-testnet.json" | sha256sum -c
+docker compose up -d
+docker compose logs -f node
+```
+
+Details and settings: [`docker/node/README.md`](docker/node/README.md).
+
+## What to know first
+
+This is a **test network**. Its coins have no value and it may restart from a new
+genesis.
+
+* The four validators run on one host, and their set is fixed at genesis.
+* The cryptography is tested against NIST's ACVP vectors. It has had no external audit.
+* Bitcoin and Ethereum checkpoints are verified on chain. Solana checkpoints rest on
+  the validators' agreement about what independent RPC providers report.
+
+Found a problem? Open an issue.
+
+## What it records
+
+QBind does not take custody of assets and does not bridge them. It
 records three kinds of evidence, all signed with NIST post-quantum
 algorithms and timestamped **before** a cryptographically relevant quantum
 computer exists:
@@ -21,7 +68,15 @@ forks can then use this evidence to tell legitimate owners from quantum
 attackers. Rationale and design: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 Plan: [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
-## Status
+## What is built
+
+**M5: public testnet** ✅ (live since 2026-12-22)
+
+* Self-contained node image, a one-node Compose file for anyone, a public RPC, live
+  statistics and a faucet.
+* The QBind Wallet browser extension and the [Binding page](https://qbind.network/bind).
+* Still open in M5: validator-set management, a lighter chain, STARK ownership proofs
+  and an external audit ([roadmap](docs/ROADMAP.md)).
 
 **M4 step 2: `.qvbind` proof bundles** ✅ (verified live on the Docker testnet)
 
@@ -177,7 +232,7 @@ crates/pq-p2p/         P2P: composite KEM ML-KEM-768 + HQC-3, ML-DSA node identi
 crates/p2p-tests/      end-to-end tests of the post-quantum P2P handshake (M2)
 runtime/               FRAME runtime with PQ transaction signatures (M1)
 node/                  node binary, pq-account / pq-transfer commands (M1)
-docker/                four-validator Docker testnet (see docker/README.md)
+docker/                local four-validator testnet, public node (docker/node/), launch layouts
 pallets/checkpoints/   Bitcoin and Ethereum light clients, MMRs, dual-signature attestations (M3)
 pallets/key-binding/   key bindings: address ↔ post-quantum key, disputes, rotation, cutoff (M4)
 crates/wallet-core/    seed import (BIP-39/32, SLIP-10), message signing, post-quantum key (M4)
@@ -186,7 +241,7 @@ scripts/               pq-transfer.sh, benchmark-overhead.sh, check-vendor.sh, t
 vendor/                patched upstream crates (sp-consensus-grandpa, snow, litep2p, sc-network) + patches
 docs/                  architecture, roadmap, dev-chain guide
 tools/                 independent reference implementations
-ci/                    GitHub Actions workflow (move to .github/workflows/)
+ci/                    GitHub Actions test workflow (move to .github/workflows/ to enable it)
 CLAUDE.md              working notes for Claude Code sessions
 ```
 

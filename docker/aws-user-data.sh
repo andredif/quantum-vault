@@ -67,5 +67,7 @@ chmod 700 "$DIR/keys"
 
 docker compose pull
 if [ "$QV_LAYOUT" = node ] && [ "$QV_ROLE" != validator ]; then
+	[ -e chainspec/qv-testnet.json ] \
+		|| curl -fsSL https://qbind.network/chainspec/qv-testnet.json -o chainspec/qv-testnet.json
 	docker compose up -d
 fi

@@ -1,4 +1,4 @@
-# Public testnet: one node per machine
+# QBind public testnet: one node per machine
 
 (Launch layout with two hosts, validators + gateway with RPC, stats API and website:
 `docker/LIVE.md`.)
@@ -13,9 +13,9 @@ enough). The same two files serve everyone:
 | `../aws-user-data.sh` | EC2 user data (`QV_LAYOUT=node`): Docker, swap, the two files above, start |
 | `entrypoint.sh` | inside the image: node from `QV_*` variables, key helpers |
 
-The image (`docker/Dockerfile.release`) builds `qv-node` and `qv-wallet` from source and
-ships the testnet chain spec (`testnet/chainspecs/qv-testnet.json`). Default image:
-`ghcr.io/andredif/quantum-vault-node:testnet`.
+The image (`docker/Dockerfile.release`) builds `qv-node` and `qv-wallet` from source.
+Default image: `ghcr.io/andredif/quantum-vault-node:testnet`. The chain spec is **not** in
+the image: the node reads `./chainspec/qv-testnet.json`, next to `docker-compose.yml`.
 
 Everything post-quantum on the local testnet is post-quantum here: ML-DSA-87 Aura seals
 and GRANDPA votes, Noise `XXhfs` (X25519 + ML-KEM-768 + HQC-3) with ML-DSA-87 PeerIds,
@@ -26,9 +26,11 @@ ML-DSA transactions, dual-signed checkpoint attestations.
 A full node: it follows and verifies the chain, serves RPC to you, cannot author blocks.
 
 ```bash
-mkdir quantum-vault && cd quantum-vault
+mkdir -p qbind-node/chainspec && cd qbind-node
 curl -fsSLO https://raw.githubusercontent.com/andredif/quantum-vault/main/docker/node/docker-compose.yml
 curl -fsSL  https://raw.githubusercontent.com/andredif/quantum-vault/main/docker/node/.env.example -o .env
+curl -fsSL  https://qbind.network/chainspec/qv-testnet.json -o chainspec/qv-testnet.json
+echo "d19a81fa998627d183713bcfbb9864c86ae968923dabcf39c8cbcbab431d19d1  chainspec/qv-testnet.json" | sha256sum -c
 # edit .env: QV_NAME, and QV_PUBLIC_ADDR if the machine is reachable from the internet
 docker compose up -d
 docker compose logs -f node        # "Imported #…", "finalized #…", peers > 0
@@ -130,9 +132,10 @@ balances replaced. `testnet-spec` refuses dev accounts and any preset field it d
 know. Bootnodes come from the descriptors (`--bootnode` adds more). Without `--raw` it
 prints the readable plain spec.
 
-Commit `testnet/chainspecs/qv-testnet.json` (and the descriptors, which are public) and
-rebuild/push the image: only the last layer changes. Alternatively copy the file to the
-hosts and mount it (`QV_CHAIN`, see `.env.example`).
+Copy the file to every host as `chainspec/qv-testnet.json`, next to `docker-compose.yml`,
+and publish it with its SHA-256 so others can join (the gateway serves
+`https://<domain>/chainspec/qv-testnet.json`). A new genesis changes the checksum in
+"Join the testnet" above and in the main README.
 
 ### 5. Start
 

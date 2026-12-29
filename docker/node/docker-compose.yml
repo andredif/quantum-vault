@@ -1,8 +1,9 @@
-# Quantum Vault public testnet: ONE node per machine.
+# QBind public testnet: ONE node per machine.
 #
 # Share this file together with .env.example. To join the testnet:
 #
 #   cp .env.example .env          # set QV_NAME and QV_PUBLIC_ADDR
+#   mkdir -p chainspec && curl -fsSL https://qbind.network/chainspec/qv-testnet.json -o chainspec/qv-testnet.json
 #   docker compose up -d
 #   docker compose logs -f node
 #
@@ -36,7 +37,7 @@ services:
       QV_NAME: ${QV_NAME:-qv-node}
       QV_PUBLIC_ADDR: ${QV_PUBLIC_ADDR:-}
       QV_BOOTNODES: ${QV_BOOTNODES:-}
-      QV_CHAIN: ${QV_CHAIN:-/qv/chainspecs/qv-testnet.json}
+      QV_CHAIN: ${QV_CHAIN:-/qv/chainspec/qv-testnet.json}
       QV_SOLANA_RPC_1: ${QV_SOLANA_RPC_1:-https://api.mainnet-beta.solana.com}
       QV_SOLANA_RPC_2: ${QV_SOLANA_RPC_2:-https://solana-rpc.publicnode.com}
       QV_EXTRA_ARGS: ${QV_EXTRA_ARGS:-}
@@ -48,6 +49,8 @@ services:
       - qv-data:/data
       # Validator secrets (validator.suri, node.key) and relayer account; owned by uid 1000.
       - ./keys:/keys
+      # qv-testnet.json, the network's chain spec (README.md, "Join the testnet").
+      - ./chainspec:/qv/chainspec:ro
     logging: *logging
 
   # Bitcoin and Ethereum relayers (`docker compose --profile relay up -d`), on ONE

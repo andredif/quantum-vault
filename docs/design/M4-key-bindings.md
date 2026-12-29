@@ -74,9 +74,12 @@ are out of scope for M4.
   addresses are free to create). Fee payer: the wallet's Quantum Vault account,
   which can be the same post-quantum key.
 * **Exposed public keys**: the record notes whether the address's public key was
-  already public on its chain (spent from, or always for Ethereum/Solana). For an
-  unexposed Bitcoin address a quantum attacker has nothing to attack, which makes
-  its binding stronger evidence.
+  already public on its chain (after its first transaction for Bitcoin P2PKH/P2WPKH and
+  Ethereum, whose addresses are hashes; always for Solana). For an unexposed address a
+  quantum attacker has nothing to attack, which makes its binding stronger evidence.
+  **But the binding itself exposes the key**: the ECDSA signature is public and the key
+  can be recovered from it. The Binding page therefore asks for an explicit
+  confirmation before a Bitcoin or Ethereum address signs (2026-12-29).
 
 ## 5. The wallet
 

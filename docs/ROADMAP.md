@@ -205,6 +205,6 @@ Design: [`docs/design/M4-key-bindings.md`](design/M4-key-bindings.md)
   - [ ] Phase 2 (Root calls): production cadence of attestations and of the Solana grid. Target ~10 MB/day
   - [ ] Phase 3: evidence export (`.qvatt`/`.qvbind` files + manifest), a second archive node, then body
         pruning on validators
-- [ ] First public testnet on AWS (4 validators, genesis validator set until validator-set
-      management lands)
-- [ ] Public testnet, external audit of `pq-crypto`, first custodian pilot
+- [x] First public testnet on AWS (4 validators, genesis validator set until validator-set
+      management lands): live since 2026-12-22 at `qbind.network`
+- [ ] External audit of `pq-crypto`, first custodian pilot
