@@ -194,7 +194,7 @@ public API.
   length`, about 381 000 planck/byte. Filling a block costs the same either
   way.
 * **Result.** A signed ML-DSA-65 transfer (5.3 KB) costs about 3.1
-  milli-UNIT: 2.0 for length, 0.67 for dispatch weight, 0.375 base. A block
+  milli-QBND: 2.0 for length, 0.67 for dispatch weight, 0.375 base. A block
   holds 735 such transfers (limited by length; 1 436 by weight), about 122
   TPS with 6 s blocks. The Aura seal (4.6 KB) is in the header and does not
   count against block length.

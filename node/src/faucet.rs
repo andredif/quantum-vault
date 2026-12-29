@@ -62,7 +62,7 @@ pub struct FaucetCmd {
 	/// memory of who was paid.
 	#[arg(long)]
 	pub ledger: PathBuf,
-	/// Plancks per account (1 UNIT = 10^12).
+	/// Plancks per account (1 QBND = 10^12).
 	#[arg(long, default_value_t = UNIT)]
 	pub amount: u128,
 	/// Payments per IP address (IPv6: per /64) in 24 hours; 0 = no limit.

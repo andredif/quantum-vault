@@ -345,6 +345,7 @@ impl TestnetSpecCmd {
 		.with_name(&self.name)
 		.with_id(&self.id)
 		.with_protocol_id("qv")
+		.with_properties(crate::chain_spec::token_properties())
 		.with_chain_type(ChainType::Live)
 		.with_boot_nodes(boot_nodes)
 		.with_genesis_config_patch(patch)

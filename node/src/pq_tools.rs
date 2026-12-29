@@ -178,7 +178,7 @@ pub struct PqTransferCmd {
 	/// Recipient: a secret URI (e.g. `//Bob`), a 0x-prefixed 32-byte account id, or an SS58 address.
 	#[arg(long)]
 	pub to: String,
-	/// Amount in plancks (1 UNIT = 10^12).
+	/// Amount in plancks (1 QBND = 10^12).
 	#[arg(long)]
 	pub amount: u128,
 	/// Sender nonce (`system_accountNextIndex`).

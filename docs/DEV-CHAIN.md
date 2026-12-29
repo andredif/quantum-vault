@@ -184,7 +184,7 @@ also works and generates a fresh ML-DSA-87 Aura key.
 ## 5. Send an ML-DSA-signed transfer
 
 ```bash
-scripts/pq-transfer.sh //Alice //Bob 10        # 10 UNIT from Alice to Bob
+scripts/pq-transfer.sh //Alice //Bob 10        # 10 QBND from Alice to Bob
 ```
 
 The script reads the genesis hash and nonce over RPC, builds and signs the
@@ -202,7 +202,7 @@ Quantum Vault signature type.
 
 * A tampered or foreign-key extrinsic is rejected with `BadProof`
   (`runtime/tests/pq_transfer.rs` covers this without a running node).
-* A PQ transfer costs about 3.1 milli-UNIT. Most of it is the length fee: a
+* A PQ transfer costs about 3.1 milli-QBND. Most of it is the length fee: a
   PQ extrinsic is about 40× larger than an sr25519 one (5.3 KB vs ~140 B),
   and the byte fee is set so that bytes and computation cost the same per
   block.

@@ -27,7 +27,7 @@ mkdir -p qbind-node/chainspec && cd qbind-node
 curl -fsSLO https://raw.githubusercontent.com/andredif/quantum-vault/main/docker/node/docker-compose.yml
 curl -fsSL  https://raw.githubusercontent.com/andredif/quantum-vault/main/docker/node/.env.example -o .env
 curl -fsSL  https://qbind.network/chainspec/qv-testnet.json -o chainspec/qv-testnet.json
-echo "d19a81fa998627d183713bcfbb9864c86ae968923dabcf39c8cbcbab431d19d1  chainspec/qv-testnet.json" | sha256sum -c
+echo "0f76208d02916c23d4abfbac1e4f20ecc4959cbaacb70d509d897d1b7fa86919  chainspec/qv-testnet.json" | sha256sum -c
 docker compose up -d
 docker compose logs -f node
 ```
@@ -163,7 +163,7 @@ Plan: [`docs/ROADMAP.md`](docs/ROADMAP.md).
 * Base extrinsic weight accounts for ML-DSA verification (375 µs, vs
   Substrate's sr25519-based 108 µs).
 * Byte fee derived so filling a block by length costs the same as by weight.
-  A PQ transfer costs about 3.1 milli-UNIT; a block holds 735 of them
+  A PQ transfer costs about 3.1 milli-QBND; a block holds 735 of them
   (about 122 TPS).
 * `scripts/benchmark-overhead.sh` measures the real base weights with
   ML-DSA-87-signed extrinsics.

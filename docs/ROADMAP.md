@@ -62,7 +62,7 @@ Step 2: fees and weights ✅
 - [x] Runtime `ExtrinsicBaseWeight` = 375 µs (provisional, worst case ML-DSA-87) instead of
       Substrate's sr25519-based 108 µs; `RuntimeBlockWeights` built from our own base weights
 - [x] Length fee derived so that filling a block by bytes costs the same as by weight
-      (~381 000 planck/byte); a PQ transfer pays ~3.1 milli-UNIT, length being the main part
+      (~381 000 planck/byte); a PQ transfer pays ~3.1 milli-QBND, length being the main part
 - [x] Capacity: 735 PQ transfers per block (length-bound; 1 436 by weight) ≈ 122 TPS
 - [x] `benchmark overhead` signs with ML-DSA-87 (worst case); ML-DSA-87 dev accounts endowed
 - [x] Chain specs use protocol id `qv` instead of Substrate's default `sup`

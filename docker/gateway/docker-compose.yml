@@ -3,7 +3,7 @@
 #
 #   node          archive node (not a validator): serves RPC, is a bootnode
 #   stats         `qv-node stats-api`: cached chain statistics for the website
-#   faucet        `qv-node faucet`: 1 UNIT per new wallet (profile `faucet`, init-faucet.sh)
+#   faucet        `qv-node faucet`: 1 QBND per new wallet (profile `faucet`, init-faucet.sh)
 #   caddy         TLS (Let's Encrypt) for the three names below
 #
 #   https://<QV_DOMAIN>          website: starter page (./site) or the web app (deploy-webapp.sh)

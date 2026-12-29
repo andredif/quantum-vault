@@ -169,9 +169,29 @@ by_chain.{bitcoin,ethereum,solana}}` (counted at the finalized block every 30 s)
 * Logs: `docker compose logs --tail 100 <service>`; metrics on `127.0.0.1:9615` (qv-1: 9615, qv-2: 9616, …).
 * A new genesis (new `--id`) is a new network: `docker compose down -v` on both hosts, new chain spec.
 
+### Ticker (`tokenSymbol`)
+
+The ticker is in the chain spec file (`properties`), outside the genesis state: `testnet-spec`
+writes QBND, and editing it in an existing file changes neither the genesis hash nor the
+database. Every node answers `system_properties` from its own file, read at start, so the
+one that counts for the wallet and the website is the gateway's. For the chain spec of
+2026-12-20, which had `"properties": null`, on the gateway:
+
+```bash
+cd /opt/quantum-vault/docker/gateway
+cp chainspec/qv-testnet.json ~/qv-testnet.json.bak
+sed -i 's/^  "properties": null,$/  "properties": { "ss58Format": 42, "tokenDecimals": 12, "tokenSymbol": "QBND" },/' chainspec/qv-testnet.json
+sha256sum chainspec/qv-testnet.json   # 0f76208d02916c23d4abfbac1e4f20ecc4959cbaacb70d509d897d1b7fa86919
+docker compose restart node
+curl -s -H 'content-type: application/json' -d '{"id":1,"jsonrpc":"2.0","method":"system_properties","params":[]}' https://rpc.<domain>
+```
+
+The published file changes with it: the checksum is in `README.md` and `docker/node/README.md`.
+The validators do not need it (their RPC is private); nodes with the old file stay on the network.
+
 ### Faucet
 
-`qv-node faucet` gives each new wallet 1 UNIT, once, from an account of its own on the
+`qv-node faucet` gives each new wallet 1 QBND, once, from an account of its own on the
 gateway. The Binding page offers it when the wallet's fee account is empty. On the gateway:
 
 ```bash
@@ -186,7 +206,7 @@ send the coins from the sudo wallet to the printed address: from QBind Wallet if
 sudo account, or
 
 ```bash
-RPC=https://rpc.<domain> scripts/pq-transfer.sh "<sudo secret URI>" <faucet address> 100000   # in UNIT
+RPC=https://rpc.<domain> scripts/pq-transfer.sh "<sudo secret URI>" <faucet address> 100000   # in QBND
 ```
 
 * State: `curl -s https://api.<domain>/faucet` (balance in plancks, `available`), and
